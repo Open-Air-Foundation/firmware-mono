@@ -3,16 +3,17 @@
 OneOpenAir keeps its active configuration in `Settings` on the main task.
 `SettingsData` supplies the defaults and is the value callers copy when
 requesting an update. The board owns the NVS store. At boot, `app_main()`
-loads the settings before the orchestrator configures the display and starts
-the sensor producer.
+loads the settings before the orchestrator applies them to the display and
+starts the sensor producer.
 [Settings interface](../main/ooa_settings.h) · [Application entry point](../main/main.cpp)
 
 ## Fields and Storage
 
 Each field has a typed key in the `oneopenair` NVS namespace. The table uses
 firmware field names. The shared fields follow the local API v1 vocabulary.
-`display_compensated_values`, `extended_pm_measures`, and `offline_mode` are
-product-local. The update interface is C++ only in this firmware. A local HTTP
+`display_compensated_values`, `display_refresh_interval`, `plot_span`,
+`extended_pm_measures`, and `offline_mode` are product-local. The update
+interface is C++ only in this firmware. A local HTTP
 endpoint and cloud configuration transport are future integrations.
 [v1 configuration catalog](../../../docs/local_http_api.md#read-configuration)
 
@@ -25,6 +26,8 @@ endpoint and cloud configuration transport are future integrations.
 | `display_compensated_values` | `dcv` | false | Boolean |
 | `led_mode` | `lm` | CO₂ | CO₂ (0), PM (1), IAQS (2), off (3) |
 | `led_bar_brightness` | `lbb` | 100 | 0–100% |
+| `display_refresh_interval` | `dri` | 5 | 5, 15, 30 or 60 seconds |
+| `plot_span` | `psp` | 60 | 60, 1440 or 10080 minutes |
 | `co2_abc_days` | `cad` | 8 | 0 disables automatic baseline calibration, otherwise 1–200 days |
 | `tvoc_learning_offset` | `tlo` | 12 | 1–1000 hours |
 | `nox_learning_offset` | `nlo` | 12 | 1–1000 hours |
@@ -38,7 +41,12 @@ endpoint and cloud configuration transport are future integrations.
 
 The three connectivity preferences are stored independently. For example,
 turning cloud connectivity back on preserves a disabled upload preference.
-Network service integration will apply those preferences.
+Network service integration will apply those preferences. The display
+applies the others: the orchestrator applies the frontlight brightness and
+refresh interval, and the UI shows temperatures and PM2.5 in the chosen units
+and trends over the chosen plot span. The device Settings page edits five of
+the fields, and its Maintenance group can reset all of them.
+[Display behavior](display.md#settings)
 
 ### Named Corrections
 
@@ -164,6 +172,9 @@ all defaults, including complete correction groups, and commits once, even
 when the active values already equal the defaults. This also repairs stored
 values that fell back to defaults at boot. Its scope is the fields in
 `SettingsData`. It performs no reboot or Wi-Fi credential removal.
+The device runs it from Settings > Maintenance > Reset settings, so a device
+reset also clears corrections and restores the default ABC period and gas
+learning offsets; the sensor producer uses those from the next boot.
 
 A failed write or commit returns `StorageError` and keeps the previous
 in-memory configuration. Since individual key writes can take effect before
@@ -181,16 +192,10 @@ and storage failure recovery.
 
 ### Checking Persistence on Hardware
 
-On a ONE Gen 10 development unit with Local or Both control, use a test
-build to submit a local
-brightness change after `load()` and before orchestrator startup. Record the
-original brightness and select a different value, such as 40%. Confirm that
-`update()` returns `Applied`. Then boot the ordinary firmware with the same
-NVS partition intact. The second boot must load the value without running
-the test write again.
-
-Check the `OneOpenAirSettings` boot log for `display_brightness=40` (or the
-chosen value). At 40% brightness, a scope on GPIO3 should show about 6%
-duty at 5 kHz. Restore the original
-brightness using the same procedure. The physical reboot check verifies the
-ESP32-C5 NVS path. [Host test commands](../README.md#build-and-test)
+On a ONE Gen 10 unit with Local or Both control, open Settings and change
+Frontlight (for example from Med to High). Confirm the frontlight changes at
+once. Reboot with the NVS partition intact. Check the `OneOpenAirSettings`
+boot log for `display_brightness=100` (or the chosen value) and confirm that
+the frontlight uses it. Restore the original level from the Settings page.
+The physical reboot check verifies the ESP32-C5 NVS path.
+[Host test commands](../README.md#build-and-test)
