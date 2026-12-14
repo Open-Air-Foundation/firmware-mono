@@ -32,6 +32,8 @@ struct SettingsData {
   int led_bar_brightness = 100;
   int display_refresh_interval = 5; // Seconds, one of DISPLAY_REFRESH_SECONDS.
   int plot_span = 60;               // Minutes, one of PLOT_SPAN_MINUTES.
+  DisplayTheme display_theme = DisplayTheme::Light;
+  DisplayLayout display_layout = DisplayLayout::Full;
 
   int co2_abc_days = 8;          // Zero disables automatic baseline calibration.
   int tvoc_learning_offset = 12; // Hours.

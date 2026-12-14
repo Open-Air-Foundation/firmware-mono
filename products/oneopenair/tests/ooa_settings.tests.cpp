@@ -25,6 +25,8 @@ TEST_CASE("OneOpenAir compares each settings field", "[oneopenair][settings]") {
   SECTION("compensated display values") { changed.display_compensated_values = true; }
   SECTION("LED mode") { changed.led_mode = LedMode::Off; }
   SECTION("LED brightness") { changed.led_bar_brightness = 0; }
+  SECTION("display theme") { changed.display_theme = DisplayTheme::Dark; }
+  SECTION("display layout") { changed.display_layout = DisplayLayout::Simple; }
   SECTION("CO2 ABC period") { changed.co2_abc_days = 0; }
   SECTION("TVOC learning offset") { changed.tvoc_learning_offset = 1; }
   SECTION("NOx learning offset") { changed.nox_learning_offset = 1000; }
@@ -99,6 +101,8 @@ TEST_CASE("OneOpenAir saves typed settings keys for the next boot", "[oneopenair
   saved.display_compensated_values = true;
   saved.led_mode = LedMode::Iaqs;
   saved.led_bar_brightness = 65;
+  saved.display_theme = DisplayTheme::Dark;
+  saved.display_layout = DisplayLayout::Simple;
   saved.co2_abc_days = 0;
   saved.tvoc_learning_offset = 1;
   saved.nox_learning_offset = 1000;
@@ -114,6 +118,8 @@ TEST_CASE("OneOpenAir saves typed settings keys for the next boot", "[oneopenair
   CHECK(store._ints.at("db") == 0);
   CHECK(store._ints.at("lm") == 2);
   CHECK(store._ints.at("lbb") == 65);
+  CHECK(store._ints.at("dth") == static_cast<int>(DisplayTheme::Dark));
+  CHECK(store._ints.at("dly") == static_cast<int>(DisplayLayout::Simple));
   CHECK(store._ints.at("cc") == 1);
   CHECK(store._ints.at("tu") == static_cast<int>(TemperatureUnit::Fahrenheit));
   CHECK(store._ints.at("pms") == static_cast<int>(PmStandard::UsAqi));
@@ -131,6 +137,8 @@ TEST_CASE("OneOpenAir saves typed settings keys for the next boot", "[oneopenair
   CHECK(restored.display_compensated_values);
   CHECK(restored.led_mode == LedMode::Iaqs);
   CHECK(restored.led_bar_brightness == 65);
+  CHECK(restored.display_theme == DisplayTheme::Dark);
+  CHECK(restored.display_layout == DisplayLayout::Simple);
   CHECK(restored.co2_abc_days == 0);
   CHECK(restored.tvoc_learning_offset == 1);
   CHECK(restored.nox_learning_offset == 1000);
@@ -177,10 +185,14 @@ TEST_CASE("OneOpenAir restores default display units for unknown stored values",
   FakeConfigStore store;
   store.set_int("tu", -1);
   store.set_int("pms", 2);
+  store.set_int("dth", 2);
+  store.set_int("dly", -1);
   Settings settings(store);
   REQUIRE(settings.load() == ConfigStoreResult::OK);
   CHECK(settings.data().temperature_unit == TemperatureUnit::Celsius);
   CHECK(settings.data().pm_standard == PmStandard::ugm3);
+  CHECK(settings.data().display_theme == DisplayTheme::Light);
+  CHECK(settings.data().display_layout == DisplayLayout::Full);
 }
 
 TEST_CASE("Invalid OneOpenAir settings leave saved values intact", "[oneopenair][settings]") {
@@ -194,6 +206,8 @@ TEST_CASE("Invalid OneOpenAir settings leave saved values intact", "[oneopenair]
   SECTION("unsupported temperature unit") { s.temperature_unit = static_cast<TemperatureUnit>(2); }
   SECTION("unsupported PM standard") { s.pm_standard = static_cast<PmStandard>(-1); }
   SECTION("unsupported LED mode") { s.led_mode = static_cast<LedMode>(-1); }
+  SECTION("unsupported display theme") { s.display_theme = static_cast<DisplayTheme>(2); }
+  SECTION("unsupported display layout") { s.display_layout = static_cast<DisplayLayout>(-1); }
   SECTION("unsupported ownership") {
     s.configuration_control = static_cast<ConfigurationControl>(9);
   }
@@ -484,7 +498,7 @@ TEST_CASE("OneOpenAir reset persists every default regardless of current setting
   REQUIRE(settings.reset() == SettingsUpdateResult::Applied);
   CHECK(settings.equals(defaults));
   CHECK(store.commit_count == 1);
-  CHECK(store._ints.size() == 11);
+  CHECK(store._ints.size() == 13);
   CHECK(store._bools.size() == 6);
   CHECK(store._strings.size() == 6);
   CHECK(store._floats.size() == 6);
