@@ -208,6 +208,8 @@ bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   if (values.style.dark) {
     invert_visible_pixels();
   }
+  // The border follows the paper colour from the next full or fast refresh.
+  _panel->set_border(values.style.dark ? EpaperPanel::Border::Black : EpaperPanel::Border::White);
   switch (refresh) {
   case Refresh::Partial:
     return _panel->refresh_partial(

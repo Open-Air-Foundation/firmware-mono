@@ -225,8 +225,11 @@ on black. The RAM padding beyond the 122 visible columns stays white. Header
 bars on Summary become a 1 px rule along their bottom, with a 2 px rule along
 the top of the reading strip, and the glance level sits under a rule instead
 of in a filled band, so no large white areas appear. Changing the theme asks
-for a full refresh, as every pixel flips. The panel border stays white.
+for a full refresh, as every pixel flips. The display service sets the panel
+border to the paper colour, black or white, which the panel applies from the
+next full or fast refresh.
 [Display service](../main/display/ooa_display_service.cpp) ·
+[Panel border](../../../components/airgradient-display/README.md) ·
 [Home layouts](../main/display/screens/ooa_home_screen.cpp)
 
 ## Frontlight

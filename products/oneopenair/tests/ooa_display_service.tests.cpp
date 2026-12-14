@@ -49,6 +49,7 @@ public:
     return record(Refresh::Partial, pixels, size);
   }
   bool deep_sleep() override { return false; }
+  void set_border(Border value) override { border = value; }
 
   // On the mounted Gen 10 panel, each RAM row is a landscape column.
   bool is_black(int x, int y) const { return (frame[x * 16 + y / 8] & (0x80 >> (y % 8))) == 0; }
@@ -63,6 +64,7 @@ public:
     return result;
   }
 
+  Border border = Border::White;
   unsigned refreshes = 0; // every mode
   std::vector<Refresh> modes;
   Region partial_region{};
@@ -474,8 +476,10 @@ TEST_CASE_METHOD(EventQueueFixture, "The Touch test and Confirm screens draw the
   CHECK(black_in(panel, 145, 74, 76, 22) > black_in(panel, 29, 74, 76, 22));
 }
 
-TEST_CASE_METHOD(EventQueueFixture, "The dark theme inverts the frame and keeps RAM padding white",
-                 "[oneopenair][display_service]") {
+TEST_CASE_METHOD(
+    EventQueueFixture,
+    "The dark theme inverts the frame, blackens the border and keeps RAM padding white",
+    "[oneopenair][display_service]") {
   RecordingPanel panel;
   DisplayService service;
   REQUIRE(service.init(panel));
@@ -496,6 +500,13 @@ TEST_CASE_METHOD(EventQueueFixture, "The dark theme inverts the frame and keeps 
   // The column headers are a rule along their bottom, not a bar.
   CHECK(panel.is_black(2, 20));
   CHECK_FALSE(panel.is_black(2, 35));
+  CHECK(panel.border == EpaperPanel::Border::Black);
+
+  settings.display_theme = DisplayTheme::Light;
+  ui.set_settings(settings);
+  service.update(ui.build_update({}, 0, ui_model::Redraw::Full));
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.border == EpaperPanel::Border::White);
 }
 
 TEST_CASE_METHOD(EventQueueFixture, "The Score screen fills the scale cell of the score",
