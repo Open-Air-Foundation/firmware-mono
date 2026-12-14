@@ -61,7 +61,7 @@ struct CorrectionFixture : EventQueueFixture {
   }
 
   void show(ui_model::View view) {
-    while (shown().page != static_cast<uint8_t>(view)) {
+    while (shown().marks.current != static_cast<uint8_t>(view)) {
       press(TouchPad::Right);
     }
   }

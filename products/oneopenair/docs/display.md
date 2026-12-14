@@ -33,8 +33,9 @@ unavailable. [Sensor producer](sensor_producer.md) ·
    the screen, the orchestrator gives the UI manager a copy of the active
    settings and passes its latest raw readings to
    `UIManager::build_update()`. The UI manager selects the screen of the
-   current view, or the Settings screen, adds the readings, the view position,
-   the units and the data only that screen shows, and returns a
+   current view, or the Settings screen, adds the readings, the units, the
+   view marks of a Home screen (the view's position among the Home views,
+   `ViewMarks`) and the data only that screen shows, and returns a
    `DisplayUpdate` by value: the `DisplayValues` snapshot of what to draw and
    the `RefreshRequest` of how and when to draw it. The screen data is a
    `std::variant` holding one kind: the level name of a glance screen, the plot
