@@ -281,6 +281,7 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   }
   values.style.fahrenheit = settings.temperature_unit == TemperatureUnit::Fahrenheit;
   values.style.us_aqi = settings.pm_standard == PmStandard::UsAqi;
+  values.style.dark = settings.display_theme == DisplayTheme::Dark;
   if (_state.page == ui_model::Page::Settings) {
     values.screen = Screen::Settings;
   } else if (_state.page == ui_model::Page::TouchTest) {

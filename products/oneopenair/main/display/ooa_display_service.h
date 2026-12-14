@@ -47,6 +47,8 @@ private:
   static void task_entry(void *arg);
   uint32_t refresh_if_due();
   bool show_frame(const DisplayValues &values, Refresh refresh);
+  // Swaps ink and paper in the visible part of the framebuffer.
+  void invert_visible_pixels();
 
   EpaperPanel *_panel = nullptr;
   Frontlight *_frontlight = nullptr;

@@ -473,3 +473,27 @@ TEST_CASE_METHOD(EventQueueFixture, "The Touch test and Confirm screens draw the
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(black_in(panel, 145, 74, 76, 22) > black_in(panel, 29, 74, 76, 22));
 }
+
+TEST_CASE_METHOD(EventQueueFixture, "The dark theme inverts the frame and keeps RAM padding white",
+                 "[oneopenair][display_service]") {
+  RecordingPanel panel;
+  DisplayService service;
+  REQUIRE(service.init(panel));
+  DisplayServiceTestAccess::attach_worker(service);
+  UIManager ui;
+  SettingsData settings;
+  settings.display_theme = DisplayTheme::Dark;
+  ui.set_settings(settings);
+  service.update(ui.build_update({}, 0));
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  constexpr unsigned stride = 16;
+  for (unsigned row = 0; row < 250; ++row) {
+    REQUIRE((panel.frame[row * stride + 15] & 0x3f) == 0x3f);
+  }
+  // The rule under the view marks is white on a black ground.
+  CHECK_FALSE(panel.is_black(0, 13));
+  CHECK(panel.is_black(0, 11));
+  // The column headers are a rule along their bottom, not a bar.
+  CHECK(panel.is_black(2, 20));
+  CHECK_FALSE(panel.is_black(2, 35));
+}

@@ -33,8 +33,8 @@ unavailable. [Sensor producer](sensor_producer.md) ·
    the screen, the orchestrator gives the UI manager a copy of the active
    settings and passes its latest raw readings to
    `UIManager::build_update()`. The UI manager selects the screen of the
-   current view, or the Settings screen, adds the readings, the unit choices
-   (`DisplayStyle`), the view marks of a Home screen (the view's position
+   current view, or the Settings screen, adds the readings, the unit and theme
+   choices (`DisplayStyle`), the view marks of a Home screen (the view's position
    among the Home views, `ViewMarks`) and the data only that screen shows, and
    returns a
    `DisplayUpdate` by value: the `DisplayValues` snapshot of what to draw and
@@ -189,6 +189,7 @@ flowchart TD
 
 | Item | Field | Values | Default |
 |---|---|---|---|
+| Theme | `display_theme` | Light, Dark | Light |
 | Frontlight | `display_brightness` | Off, Low, Med, High (0, 33, 67, 100 %: about 0, 5, 10, 15 % duty) | High |
 | LED bar | `led_mode` | Off, CO₂, PM2.5, GO IAQS ([RGB bar](led.md#levels)) | CO₂ |
 | LED brightness | `led_bar_brightness` | Low, Med, High, Max (20, 50, 75, 100 %) | Max |
@@ -205,6 +206,18 @@ one set by the cloud, shows as "Custom"; a middle tap then moves to the next
 level above it. Each plot span keeps its own trend history, so changing the span
 shows the history already collected for it.
 [Persistent settings](settings.md) · [Choices](../main/ooa_settings.h)
+
+## Dark Theme
+
+With the Dark theme, the screens are drawn as in the Light theme, and the
+display service then inverts the visible pixels, so the panel shows white ink
+on black. The RAM padding beyond the 122 visible columns stays white. Header
+bars on Summary become a 1 px rule along their bottom, with a 2 px rule along
+the top of the reading strip, and the glance level sits under a rule instead
+of in a filled band, so no large white areas appear. Changing the theme asks
+for a full refresh, as every pixel flips. The panel border stays white.
+[Display service](../main/display/ooa_display_service.cpp) ·
+[Home layouts](../main/display/screens/ooa_home_screen.cpp)
 
 ## Frontlight
 

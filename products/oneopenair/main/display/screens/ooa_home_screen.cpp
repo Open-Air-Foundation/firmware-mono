@@ -105,17 +105,23 @@ void view_marks(u8g2_t &r, const DisplayValues &values) {
   u8g2_DrawBox(&r, 0, HOME_TOP - 2, width(r), 2);
 }
 
-// Filled header bar; the caller draws its text in paper colour and sets the
-// colour back to ink.
-void header_bar(u8g2_t &r, int x, int y, int w, int h) {
+// Header behind a label. Light theme: a filled bar, and the caller draws its
+// text in paper colour and sets the colour back to ink. Dark theme: a 1 px
+// rule along the bottom only, so the inverted frame shows no white bar; the
+// colour stays ink.
+void header_bar(u8g2_t &r, int x, int y, int w, int h, bool dark) {
+  if (dark) {
+    u8g2_DrawBox(&r, x, y + h - 1, w, 1);
+    return;
+  }
   u8g2_DrawBox(&r, x, y, w, h);
   u8g2_SetDrawColor(&r, PAPER);
 }
 
 // CO2 or PM2.5 column: a header with the name and unit, the figure below.
 void figure_column(u8g2_t &r, int x, int y, int w, const char *label, const char *unit,
-                   const char *value) {
-  header_bar(r, x, y, w, COLUMN_HEADER_H);
+                   const char *value, bool dark) {
+  header_bar(r, x, y, w, COLUMN_HEADER_H, dark);
   u8g2_SetFont(&r, u8g2_font_logisoso16_tr);
   text(r, x + 6, y + 18, label);
   u8g2_SetFont(&r, u8g2_font_helvB08_tf);
@@ -126,8 +132,9 @@ void figure_column(u8g2_t &r, int x, int y, int w, const char *label, const char
 }
 
 // Five cells across the full width, split by 2 px gaps: a header with the
-// name and unit, the value centred below.
-void reading_strip(u8g2_t &r, int y, const Measures &m, bool fahrenheit) {
+// name and unit, the value centred below. The dark theme adds a 2 px rule
+// along the top of the strip in place of the header bars.
+void reading_strip(u8g2_t &r, int y, const Measures &m, bool fahrenheit, bool dark) {
   char temp[16];
   format_temperature(temp, sizeof(temp), m.temp_hum_a, fahrenheit);
   char rh[16];
@@ -149,10 +156,13 @@ void reading_strip(u8g2_t &r, int y, const Measures &m, bool fahrenheit) {
   const int w_all = width(r);
   const int h_all = height(r);
   const int cell_w = (w_all - (CELLS - 1) * GAP) / CELLS;
+  if (dark) {
+    u8g2_DrawBox(&r, 0, y, w_all, 2);
+  }
   for (int i = 0; i < CELLS; ++i) {
     const int x = i * (cell_w + GAP);
     const int w = i == CELLS - 1 ? w_all - x : cell_w;
-    header_bar(r, x, y, w, STRIP_HEADER_H);
+    header_bar(r, x, y, w, STRIP_HEADER_H, dark);
     u8g2_SetFont(&r, u8g2_font_helvB08_tf);
     text_centre(r, x + w / 2, y + 11, labels[i]);
     u8g2_SetDrawColor(&r, INK);
@@ -340,11 +350,11 @@ void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values) {
   format_pm25(pm25, sizeof(pm25), m.pm_a, values.style.us_aqi);
   const int w = width(renderer);
   const int half = (w - 2) / 2;
-  figure_column(renderer, 0, HOME_TOP, half, "CO2", "ppm", co2);
+  figure_column(renderer, 0, HOME_TOP, half, "CO2", "ppm", co2, values.style.dark);
   figure_column(renderer, half + 2, HOME_TOP, w - half - 2, "PM2.5", pm25_unit(values.style.us_aqi),
-                pm25);
+                pm25, values.style.dark);
   u8g2_DrawBox(&renderer, half, HOME_TOP + COLUMN_HEADER_H, 2, FIGURES_H - COLUMN_HEADER_H);
-  reading_strip(renderer, HOME_TOP + FIGURES_H + 1, m, values.style.fahrenheit);
+  reading_strip(renderer, HOME_TOP + FIGURES_H + 1, m, values.style.fahrenheit, values.style.dark);
 }
 
 void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
@@ -386,7 +396,8 @@ void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
     u8g2_DrawBox(&renderer, MARGIN, GLANCE_FOOT_Y, w - 2 * MARGIN, 2);
     return;
   }
-  // Level name in capitals, in paper colour on a filled band.
+  // Level name in capitals. Light theme: in paper colour on a filled band.
+  // Dark theme: under a rule, without a band.
   char level[24];
   size_t i = 0;
   for (; level_text[i] != '\0' && i + 1 < sizeof(level); ++i) {
@@ -394,8 +405,12 @@ void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
     level[i] = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
   }
   level[i] = '\0';
-  u8g2_DrawBox(&renderer, 0, GLANCE_FOOT_Y, w, height(renderer) - GLANCE_FOOT_Y);
-  u8g2_SetDrawColor(&renderer, PAPER);
+  if (values.style.dark) {
+    u8g2_DrawBox(&renderer, MARGIN, GLANCE_FOOT_Y, w - 2 * MARGIN, 2);
+  } else {
+    u8g2_DrawBox(&renderer, 0, GLANCE_FOOT_Y, w, height(renderer) - GLANCE_FOOT_Y);
+    u8g2_SetDrawColor(&renderer, PAPER);
+  }
   u8g2_SetFont(&renderer, u8g2_font_helvB12_tf);
   // A name wider than the value area is centred on the panel instead.
   const int level_cx = text_width(renderer, level) > w - MARGIN - area_x ? w / 2 : area_cx;

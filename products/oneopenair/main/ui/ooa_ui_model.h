@@ -50,6 +50,7 @@ enum class Item : uint8_t {
   Display,
   Maintenance,
   Back,
+  Theme, // Light or Dark
   Frontlight,
   LedMode,       // what the LED bar shows: Off, CO2, PM2.5 or GO IAQS
   LedBrightness, // LED bar brightness

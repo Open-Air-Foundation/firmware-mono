@@ -158,6 +158,19 @@ uint32_t DisplayService::refresh_if_due() {
   return UINT32_MAX;
 }
 
+void DisplayService::invert_visible_pixels() {
+  // Each RAM row holds PANEL_WIDTH pixels, MSB first; the bits after them stay white.
+  constexpr unsigned full_bytes = PANEL_WIDTH / 8;
+  constexpr uint8_t last_byte_mask = static_cast<uint8_t>(0xff << (8 - PANEL_WIDTH % 8));
+  for (unsigned row = 0; row < PANEL_HEIGHT; ++row) {
+    uint8_t *pixels = &_frame[row * TILE_COLUMNS];
+    for (unsigned i = 0; i < full_bytes; ++i) {
+      pixels[i] = static_cast<uint8_t>(~pixels[i]);
+    }
+    pixels[full_bytes] ^= last_byte_mask;
+  }
+}
+
 bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   std::memset(_frame, 0xff, sizeof(_frame));
   switch (values.screen) {
@@ -189,6 +202,9 @@ bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   }
   // Only the 250 visible rows of the tile-aligned framebuffer go to the panel.
   constexpr size_t frame_bytes = PANEL_HEIGHT * TILE_COLUMNS;
+  if (values.style.dark) {
+    invert_visible_pixels();
+  }
   switch (refresh) {
   case Refresh::Partial:
     return _panel->refresh_partial(

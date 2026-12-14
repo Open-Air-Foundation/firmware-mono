@@ -27,9 +27,9 @@ constexpr std::array<LedMode, 4> LED_MODE_ORDER{LedMode::Off, LedMode::Co2, LedM
                                                 LedMode::Iaqs};
 
 constexpr std::array<Item, 3> MAIN_ITEMS{Item::Exit, Item::Display, Item::Maintenance};
-constexpr std::array<Item, 8> DISPLAY_ITEMS{Item::Back,          Item::Frontlight, Item::LedMode,
-                                            Item::LedBrightness, Item::TempUnit,   Item::PmUnit,
-                                            Item::Refresh,       Item::PlotSpan};
+constexpr std::array<Item, 9> DISPLAY_ITEMS{Item::Back,    Item::Theme,         Item::Frontlight,
+                                            Item::LedMode, Item::LedBrightness, Item::TempUnit,
+                                            Item::PmUnit,  Item::Refresh,       Item::PlotSpan};
 constexpr std::array<Item, 3> MAINTENANCE_ITEMS{Item::Back, Item::TouchTest, Item::ResetSettings};
 
 template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
@@ -199,6 +199,11 @@ Result handle_settings(State &state, Input input) {
     state.confirm_item = Item::ResetSettings;
     state.confirm_yes = false;
     return {Redraw::Fast};
+  case Item::Theme:
+    s.display_theme =
+        s.display_theme == DisplayTheme::Dark ? DisplayTheme::Light : DisplayTheme::Dark;
+    // Every pixel flips; a partial refresh would leave afterimages.
+    return {Redraw::Full, true};
   case Item::Frontlight:
     s.display_brightness = next_choice(s.display_brightness, FRONTLIGHT_LEVELS);
     break;
@@ -317,6 +322,8 @@ const char *confirm_detail(Item item) {
 
 const char *item_name(Item item) {
   switch (item) {
+  case Item::Theme:
+    return "Theme";
   case Item::Frontlight:
     return "Frontlight";
   case Item::LedMode:
@@ -351,6 +358,8 @@ const char *item_value(Item item, const SettingsData &settings) {
   switch (item) {
   case Item::Frontlight:
     return choice_name(settings.display_brightness, FRONTLIGHT_LEVELS, FRONTLIGHT_NAMES, "Custom");
+  case Item::Theme:
+    return settings.display_theme == DisplayTheme::Dark ? "Dark" : "Light";
   case Item::LedMode:
     return led_mode_name(settings.led_mode);
   case Item::LedBrightness:

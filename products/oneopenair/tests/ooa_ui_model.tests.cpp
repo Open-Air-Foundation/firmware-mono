@@ -85,7 +85,7 @@ TEST_CASE("Settings: groups open at Back and Back returns to the group's item",
   CHECK(state.group == Group::Display);
   CHECK(ui_model::item_at(state.group, state.item) == Item::Back);
   CHECK(std::string(ui_model::group_name(state.group)) == "Display");
-  CHECK(ui_model::item_count(Group::Display) == 8);
+  CHECK(ui_model::item_count(Group::Display) == 9);
 
   ui_model::handle(state, Input::Middle);
   CHECK(state.group == Group::Main);
@@ -256,6 +256,25 @@ TEST_CASE("Air quality categories have display names", "[oneopenair][ui_model]")
         "Unhealthy (sensitive)");
   CHECK(std::string(ui_model::level_name(UsAqiCategory::Hazardous)) == "Hazardous");
   CHECK(std::string(ui_model::level_name(UsAqiCategory::Invalid)).empty());
+}
+
+TEST_CASE("Settings: Theme switches between Light and Dark with a full refresh",
+          "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  state.page = Page::Settings;
+  state.group = ui_model::Group::Display;
+  while (ui_model::item_at(state.group, state.item) != Item::Theme) {
+    ui_model::handle(state, Input::Right);
+  }
+  CHECK(std::string(ui_model::item_value(Item::Theme, state.settings)) == "Light");
+  const ui_model::Result r = ui_model::handle(state, Input::Middle);
+  CHECK(r.redraw == Redraw::Full);
+  CHECK(r.settings_changed);
+  CHECK(state.settings.display_theme == DisplayTheme::Dark);
+  CHECK(std::string(ui_model::item_value(Item::Theme, state.settings)) == "Dark");
+  ui_model::handle(state, Input::Middle);
+  CHECK(state.settings.display_theme == DisplayTheme::Light);
 }
 
 TEST_CASE("Settings: LED bar and LED brightness step through their choices",

@@ -104,6 +104,7 @@ using ScreenData = std::variant<std::monostate, GlanceData, TrendData, SystemDat
 struct DisplayStyle {
   bool fahrenheit = false; // temperatures in °F, else °C
   bool us_aqi = false;     // PM2.5 as US AQI, else µg/m³
+  bool dark = false;       // white ink on black: the frame is inverted after drawing
 };
 
 // What a screen shows.
