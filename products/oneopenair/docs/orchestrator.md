@@ -40,7 +40,7 @@ sensor command results.
   build a snapshot. Corrections are computed
   by the UI manager on demand. The orchestrator submits the resulting update
   to the display service. It then passes the LED bar of the saved LED mode
-  and brightness for the latest readings to the LED service.
+  and brightness to the LED service, for the readings the display shows.
   [Sensor producer](sensor_producer.md) · [Display and UI](display.md) · [RGB bar](led.md)
 - **`TouchChanged`.** The orchestrator logs the named pad and its action,
   then passes the event to the UI manager. When the input changes the screen,

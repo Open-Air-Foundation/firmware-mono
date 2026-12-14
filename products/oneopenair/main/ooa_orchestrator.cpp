@@ -16,7 +16,6 @@
 #include "ooa_events.h"
 #include "ooa_settings.h"
 #include "led/ooa_led_service.h"
-#include "ooa_corrections.h"
 #include "periodic_timer.h"
 #include "sensor/ooa_sensor_producer.h"
 #include "touch/ooa_touch_service.h"
@@ -78,9 +77,8 @@ void Orchestrator::apply_settings() {
 void Orchestrator::update_led() {
   // The bar follows the readings the display shows.
   const SettingsData &data = _settings.data();
-  const Measures readings = data.display_compensated_values
-                                ? apply_corrections(_raw_readings, data.corrections)
-                                : _raw_readings;
+  _ui_manager.set_settings(data);
+  const Measures readings = _ui_manager.shown_readings(_raw_readings);
   _svc.led_service.show(led_levels::frame(data.led_mode, readings), data.led_bar_brightness);
 }
 
