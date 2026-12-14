@@ -12,8 +12,9 @@ starts the sensor producer.
 Each field has a typed key in the `oneopenair` NVS namespace. The table uses
 firmware field names. The shared fields follow the local API v1 vocabulary.
 `display_compensated_values`, `display_refresh_interval`, `plot_span`,
-`extended_pm_measures`, and `offline_mode` are product-local. The update
-interface is C++ only in this firmware. A local HTTP
+`display_theme`, `display_layout`, `extended_pm_measures`, and
+`offline_mode` are product-local. The update interface is C++ only in this
+firmware. A local HTTP
 endpoint and cloud configuration transport are future integrations.
 [v1 configuration catalog](../../../docs/local_http_api.md#read-configuration)
 
@@ -28,6 +29,8 @@ endpoint and cloud configuration transport are future integrations.
 | `led_bar_brightness` | `lbb` | 100 | 0–100% |
 | `display_refresh_interval` | `dri` | 5 | 5, 15, 30 or 60 seconds |
 | `plot_span` | `psp` | 60 | 60, 1440 or 10080 minutes |
+| `display_theme` | `dth` | Light | Light (0), Dark (1) |
+| `display_layout` | `dly` | Full | Full (0), Simple (1) |
 | `co2_abc_days` | `cad` | 8 | 0 disables automatic baseline calibration, otherwise 1–200 days |
 | `tvoc_learning_offset` | `tlo` | 12 | 1–1000 hours |
 | `nox_learning_offset` | `nlo` | 12 | 1–1000 hours |

@@ -9,6 +9,7 @@ add_library(oneopenair_test_u8g2 STATIC ${U8G2_SOURCES}
     "${U8G2_DIR}/fonts/u8g2_font_logisoso16_tr.c"
     "${U8G2_DIR}/fonts/u8g2_font_logisoso24_tr.c"
     "${U8G2_DIR}/fonts/u8g2_font_logisoso38_tn.c"
+    "${U8G2_DIR}/fonts/u8g2_font_logisoso50_tn.c"
     "${U8G2_DIR}/fonts/u8g2_font_logisoso58_tn.c"
 )
 target_include_directories(oneopenair_test_u8g2 PUBLIC "${U8G2_DIR}/src")
@@ -23,6 +24,7 @@ add_executable(oneopenair_orchestrator_tests
     ooa_display_service.tests.cpp
     ooa_refresh_policy.tests.cpp
     ooa_led_service.tests.cpp
+    ooa_led_levels.tests.cpp
     ooa_orchestrator.tests.cpp
     ooa_sensor_producer.tests.cpp
     ooa_touch_service.tests.cpp
@@ -30,9 +32,11 @@ add_executable(oneopenair_orchestrator_tests
     ooa_ui_model.tests.cpp
     ooa_trend.tests.cpp
     ../main/led/ooa_led_service.cpp
+    ../main/led/ooa_led_levels.cpp
     ../main/ui/ooa_ui_manager.cpp
     ../main/ui/ooa_ui_model.cpp
     ../main/ui/ooa_trend.cpp
+    ../main/display/screens/ooa_faces.cpp
     ../main/display/screens/ooa_home_screen.cpp
     ../main/display/screens/ooa_settings_screen.cpp
     ../main/display/ooa_display_service.cpp

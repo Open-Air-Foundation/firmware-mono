@@ -113,3 +113,54 @@ TEST_CASE("An LED indication is ignored when the worker is unavailable",
 }
 
 } // namespace
+
+TEST_CASE("LED worker shows a frame at the requested brightness and skips repeats",
+          "[oneopenair][led_service]") {
+  NotificationRtos rtos;
+  RecordingLedBar bar;
+  LedService leds;
+  REQUIRE(leds.init(bar));
+  LedServiceTestAccess::attach_worker(leds, &leds);
+  led_levels::Frame frame{};
+  frame[led_levels::PIXEL_COUNT - 1] = {200, 100, 0};
+
+  leds.show(frame, 50);
+  LedServiceTestAccess::process_next_indication(leds);
+  REQUIRE(bar.writes == 1);
+  REQUIRE(bar.pixels.size() == led_levels::PIXEL_COUNT);
+  CHECK(bar.pixels.back().r == 100);
+  CHECK(bar.pixels.back().g == 50);
+  CHECK(bar.pixels.front().r == 0);
+
+  leds.show(frame, 50);
+  LedServiceTestAccess::process_next_indication(leds);
+  CHECK(bar.writes == 1);
+
+  leds.show(frame, 100);
+  LedServiceTestAccess::process_next_indication(leds);
+  REQUIRE(bar.writes == 2);
+  CHECK(bar.pixels.back().r == 200);
+}
+
+TEST_CASE("LED worker writes a frame again after a failed write or an indication",
+          "[oneopenair][led_service]") {
+  NotificationRtos rtos;
+  RecordingLedBar bar;
+  LedService leds;
+  REQUIRE(leds.init(bar));
+  LedServiceTestAccess::attach_worker(leds, &leds);
+  led_levels::Frame frame{};
+  frame[0] = {0, 0, 255};
+  bar.fail_on_write = 1;
+  leds.show(frame, 100);
+  LedServiceTestAccess::process_next_indication(leds);
+  leds.show(frame, 100);
+  LedServiceTestAccess::process_next_indication(leds);
+  CHECK(bar.writes == 2);
+
+  leds.show(LedIndication::WifiConnected);
+  LedServiceTestAccess::process_next_indication(leds);
+  leds.show(frame, 100);
+  LedServiceTestAccess::process_next_indication(leds);
+  CHECK(bar.writes == 4);
+}

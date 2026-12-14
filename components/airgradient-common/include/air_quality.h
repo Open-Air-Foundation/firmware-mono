@@ -8,6 +8,7 @@
 #ifndef AIRGRADIENT_AIR_QUALITY_H
 #define AIRGRADIENT_AIR_QUALITY_H
 
+#include <cstddef>
 #include <cstdint>
 
 #include "rgb.h"
@@ -54,6 +55,45 @@ Co2Category co2_to_category(int ppm);
 
 /// Category -> unscaled indicator color. Invalid or unknown categories -> black.
 Rgb category_to_rgb(Co2Category category);
+
+/// Sentinel for a missing GO IAQS score or sub-score.
+inline constexpr int INVALID_GOIAQS = -1;
+
+/// PM2.5 (ug/m3) -> GO IAQS sub-score, from 10 (best) to 0 (worst). The
+/// concentration is rounded to a whole number and mapped linearly within its
+/// band onto the index (Good 0..2, Moderate 3..6, Unhealthy 7..10); the
+/// rounded index is subtracted from 10. Bands: 0..10, 11..25 and 26..100
+/// ug/m3. Below the lowest breakpoint gives 10, above the highest 0.
+/// Returns INVALID_GOIAQS for negative or NaN input.
+int pm25_to_goiaqs(float pm25_ugm3);
+
+/// CO2 (ppm) -> GO IAQS sub-score, as pm25_to_goiaqs() with the bands
+/// 450..800, 801..1400 and 1401..5000 ppm. Returns INVALID_GOIAQS outside the
+/// CO2Data valid range.
+int co2_to_goiaqs(int ppm);
+
+/// Overall GO IAQS score from sub-scores, skipping INVALID_GOIAQS entries:
+/// the worst one, or one lower when two or more are present, all equal and
+/// between 1 and 7. INVALID_GOIAQS when none is present.
+int goiaqs_score(const int *sub_scores, size_t count);
+
+/// GO IAQS categories, each with a letter.
+enum class GoIaqsCategory : uint8_t {
+  Invalid = 0,
+  Good = 1,      ///< A: 10..8
+  Moderate = 2,  ///< B: 7..4
+  Unhealthy = 3, ///< Z: 3..0
+};
+
+/// Score -> category. Values outside 0..10 are Invalid.
+GoIaqsCategory goiaqs_to_category(int score);
+
+/// Category -> letter: 'A', 'B' or 'Z'; '\0' for Invalid.
+char goiaqs_letter(GoIaqsCategory category);
+
+/// Category -> unscaled indicator color: blue, orange or red. Invalid or
+/// unknown categories -> black.
+Rgb category_to_rgb(GoIaqsCategory category);
 
 } // namespace air_quality
 

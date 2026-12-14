@@ -49,6 +49,7 @@ public:
     return record(Refresh::Partial, pixels, size);
   }
   bool deep_sleep() override { return false; }
+  void set_border(Border value) override { border = value; }
 
   // On the mounted Gen 10 panel, each RAM row is a landscape column.
   bool is_black(int x, int y) const { return (frame[x * 16 + y / 8] & (0x80 >> (y % 8))) == 0; }
@@ -63,6 +64,7 @@ public:
     return result;
   }
 
+  Border border = Border::White;
   unsigned refreshes = 0; // every mode
   std::vector<Refresh> modes;
   Region partial_region{};
@@ -472,4 +474,99 @@ TEST_CASE_METHOD(EventQueueFixture, "The Touch test and Confirm screens draw the
   service.update(confirm_update);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(black_in(panel, 145, 74, 76, 22) > black_in(panel, 29, 74, 76, 22));
+}
+
+TEST_CASE_METHOD(
+    EventQueueFixture,
+    "The dark theme inverts the frame, blackens the border and keeps RAM padding white",
+    "[oneopenair][display_service]") {
+  RecordingPanel panel;
+  DisplayService service;
+  REQUIRE(service.init(panel));
+  DisplayServiceTestAccess::attach_worker(service);
+  UIManager ui;
+  SettingsData settings;
+  settings.display_theme = DisplayTheme::Dark;
+  ui.set_settings(settings);
+  service.update(ui.build_update({}, 0));
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  constexpr unsigned stride = 16;
+  for (unsigned row = 0; row < 250; ++row) {
+    REQUIRE((panel.frame[row * stride + 15] & 0x3f) == 0x3f);
+  }
+  // The rule under the view marks is white on a black ground.
+  CHECK_FALSE(panel.is_black(0, 13));
+  CHECK(panel.is_black(0, 11));
+  // The column headers are a rule along their bottom, not a bar.
+  CHECK(panel.is_black(2, 20));
+  CHECK_FALSE(panel.is_black(2, 35));
+  CHECK(panel.border == EpaperPanel::Border::Black);
+
+  settings.display_theme = DisplayTheme::Light;
+  ui.set_settings(settings);
+  service.update(ui.build_update({}, 0, ui_model::Redraw::Full));
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.border == EpaperPanel::Border::White);
+}
+
+TEST_CASE_METHOD(EventQueueFixture, "The Score screen fills the scale cell of the score",
+                 "[oneopenair][display_service]") {
+  auto draw = [&](int score) {
+    RecordingPanel panel;
+    DisplayService service;
+    REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    DisplayUpdate update{{Screen::Score, {}}, {Refresh::Fast, true}};
+    update.values.data = ScoreData{score, score, score};
+    service.update(update);
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    return black_in(panel, 7, 67, 17, 13); // inside the cell of 10, left of the scale
+  };
+  CHECK(draw(10) > 150);
+  CHECK(draw(4) < 60);
+  CHECK(draw(-1) < 60);
+}
+
+TEST_CASE_METHOD(EventQueueFixture, "The Simple layout leaves the main Settings title out",
+                 "[oneopenair][display_service]") {
+  auto title_ink = [&](DisplayLayout layout) {
+    RecordingPanel panel;
+    DisplayService service;
+    REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    UIManager ui;
+    SettingsData settings;
+    settings.display_layout = layout;
+    ui.set_settings(settings);
+    ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // Settings
+    service.update(ui.build_update({}, 0, ui_model::Redraw::Fast));
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    return black_in(panel, 4, 2, 70, 14);
+  };
+  CHECK(title_ink(DisplayLayout::Full) > 50);
+  CHECK(title_ink(DisplayLayout::Simple) == 0);
+}
+
+TEST_CASE_METHOD(EventQueueFixture, "The Simple glance draws the face of the level",
+                 "[oneopenair][display_service]") {
+  auto face_ink = [&](int co2) {
+    RecordingPanel panel;
+    DisplayService service;
+    REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    UIManager ui;
+    SettingsData settings;
+    settings.display_layout = DisplayLayout::Simple;
+    ui.set_settings(settings);
+    ui.handle_touch({TouchPad::Right, TouchAction::Pressed}); // CO2 glance
+    Measures readings{};
+    if (co2 >= 0) {
+      readings.co2 = CO2Data{co2};
+    }
+    service.update(ui.build_update(readings, 0, ui_model::Redraw::Fast));
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    return black_in(panel, 4, 28, 80, 80);
+  };
+  CHECK(face_ink(700) > 300);
+  CHECK(face_ink(-1) == 0); // no face without a reading
 }

@@ -42,6 +42,16 @@ bool RmtLedBar::fill(Rgb color) {
   return led_strip_refresh(_strip) == ESP_OK;
 }
 
+bool RmtLedBar::show(const Rgb *colors, size_t count) {
+  for (unsigned i = 0; i < _pixel_count; ++i) {
+    const Rgb color = i < count ? colors[i] : Rgb{};
+    if (led_strip_set_pixel(_strip, i, color.r, color.g, color.b) != ESP_OK) {
+      return false;
+    }
+  }
+  return led_strip_refresh(_strip) == ESP_OK;
+}
+
 RmtLedBar::~RmtLedBar() {
   if (_strip) {
     led_strip_del(_strip);

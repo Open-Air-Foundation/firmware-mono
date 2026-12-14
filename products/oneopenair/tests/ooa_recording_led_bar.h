@@ -1,7 +1,7 @@
 /**
  * AirGradient OneOpenAir — LED bar test double
  *
- * Records fill requests and can simulate initialization and write failures.
+ * Records fill and show requests and can simulate initialization and write failures.
  *
  * AirGradient
  * https://airgradient.com
@@ -12,6 +12,8 @@
 #ifndef OOA_RECORDING_LED_BAR_H
 #define OOA_RECORDING_LED_BAR_H
 
+#include <vector>
+
 #include "led/ooa_led_hal.h"
 
 class RecordingLedBar final : public LedBar {
@@ -21,8 +23,13 @@ public:
     last = color;
     return ++writes != fail_on_write;
   }
+  bool show(const Rgb *colors, size_t count) override {
+    pixels.assign(colors, colors + count);
+    return ++writes != fail_on_write;
+  }
 
   Rgb last{};
+  std::vector<Rgb> pixels; // the last show() request
   bool init_ok = true;
   unsigned writes = 0;
   unsigned fail_on_write = 0;

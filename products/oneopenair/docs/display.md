@@ -1,11 +1,19 @@
 # Display and UI
 
 The Gen 10 display shows eight Home views of the latest published averages
-and their history. Left and right step through them in this order and wrap
-around.
+and their history, nine while the LED bar shows GO IAQS. Left and right step
+through them in this order and wrap around.
 
 - **Summary.** CO₂ and PM2.5 side by side, then temperature, humidity,
-  pressure, and the VOC and NOx indices in a strip of five cells.
+  pressure, and the VOC and NOx indices in a strip of five cells. While the
+  LED bar shows GO IAQS, the score, its letter and its category take the
+  column of the better reading, which moves to the strip in place of VOC and
+  NOx. A missing reading counts as best, and a tie keeps the previous column.
+- **Score.** Only while the LED bar shows GO IAQS: the GO IAQS score with
+  "/10", its letter and category, the 0–10 scale with the score filled, the
+  pollutants with the lowest sub-score and the PM2.5 and CO₂ sub-scores.
+  Choosing another LED mode while Score is open returns Home to Summary.
+  [GO IAQS](../../../components/airgradient-common/README.md#corrections-and-air-quality)
 - **CO₂ and PM2.5 glance.** One reading in large digits, with its air
   quality level in a band at the bottom: the CO₂ category, or the US AQI
   category of PM2.5, from the shared air quality functions.
@@ -21,8 +29,9 @@ around.
   sensors without a valid reading (VOC counts once the SGP41 reports a raw
   signal).
 
-A mark row at the top shows which view is open. Temperatures use the unit
-chosen in [Settings](#settings). Each value shows `-` until
+A mark row at the top shows which view is open. The
+[Simple layout](#simple-layout) draws the same views with fewer labels and
+larger figures. Temperatures use the unit chosen in [Settings](#settings). Each value shows `-` until
 its first valid average and returns to `-` when the producer reports it as
 unavailable. [Sensor producer](sensor_producer.md) ·
 [Home layouts](../main/display/screens/ooa_home_screen.cpp)
@@ -33,25 +42,27 @@ unavailable. [Sensor producer](sensor_producer.md) ·
    the screen, the orchestrator gives the UI manager a copy of the active
    settings and passes its latest raw readings to
    `UIManager::build_update()`. The UI manager selects the screen of the
-   current view, or the Settings screen, adds the readings, the unit choices
-   (`DisplayStyle`), the view marks of a Home screen (the view's position
+   current view, or the Settings screen, adds the readings, the unit, theme
+   and layout choices (`DisplayStyle`), the view marks of a Home screen (the view's position
    among the Home views, `ViewMarks`) and the data only that screen shows, and
    returns a
    `DisplayUpdate` by value: the `DisplayValues` snapshot of what to draw and
    the `RefreshRequest` of how and when to draw it. The screen data is a
-   `std::variant` holding one kind: the level name of a glance screen, the plot
-   of a trend screen, the device details and uptime of the System screen, or
-   the Settings carousel; Summary holds none.
+   `std::variant` holding one kind: the GO IAQS score and its column on
+   Summary, the score and sub-scores of the Score screen, the level name and
+   face of a glance screen, the plot of a trend screen, the device details and uptime
+   of the System screen, or the Settings carousel.
    [UI manager](../main/ui/ooa_ui_manager.cpp) · [Display types](../main/display/ooa_display_types.h)
 2. The orchestrator submits the update to `DisplayService::update()`.
    The worker copies the latest pending snapshot under a mutex, then releases
    the mutex before drawing. Updates received during a transfer are eligible
    for the next frame. [Display service](../main/display/ooa_display_service.cpp)
 3. The worker clears its framebuffer and calls the screen's drawing
-   function: `draw_summary_screen()`, `draw_glance_screen()`,
+   function: `draw_summary_screen()`, `draw_score_screen()`,
+   `draw_glance_screen()`,
    `draw_trend_screen()`, `draw_system_screen()` or
-   `draw_settings_screen()`. It borrows
-   the u8g2 renderer and draws the labels, units and values. The service
+   `draw_settings_screen()`. With the Simple layout Summary, Score and the
+   glances draw their Simple form instead. It borrows the u8g2 renderer and draws the labels, units and values. The service
    configures the 250 × 122 landscape orientation and passes the complete
    frame to the SSD1680 with the requested refresh.
    [Home layouts](../main/display/screens/ooa_home_screen.cpp) ·
@@ -147,12 +158,14 @@ middle hold returns to Summary with a full refresh.
 Settings is a carousel; left and right scroll it and wrap around, and the
 centre item is filled. The title reads "Settings", or "Settings > Display"
 inside a group, and the top right shows the centre item's position. The pad
-legend names left and right, with a dot for the middle pad.
+legend names left and right, with a dot for the middle pad. The
+[Simple layout](#simple-layout) shortens the title and the legend.
 
 The main carousel holds Exit, Display and Maintenance. A middle tap on Exit
 returns Home, and on a group opens it at its first item, "Settings",
 which returns to the main carousel at that group. In the Display group, a
-middle tap steps the centre item to its next value. A middle hold returns
+middle tap steps the centre item to its next value, except Layout, which
+opens a Confirm page first. A middle hold returns
 Home from any item, and Settings opens again at Exit.
 [Settings layout](../main/display/screens/ooa_settings_screen.cpp)
 
@@ -160,12 +173,15 @@ The Maintenance group holds two actions:
 
 - **Touch test** opens a page with a cell per pad that counts its touches
   from zero. A middle hold returns to the Maintenance group.
-- **Reset settings** opens a Confirm page: the question, what the action
-  does, and No and Yes buttons with No chosen first. Left chooses No, right
-  Yes, and a middle tap applies the choice and returns to the group. Yes
-  restores every setting to its default through `Settings::reset()`, in
-  every control mode. A middle hold returns Home without a change.
+- **Reset settings** opens a Confirm page. Yes restores every setting to
+  its default through `Settings::reset()`, in every control mode.
   [Persistent settings](settings.md#reset-and-storage-failures)
+
+A Confirm page shows the question, what the action does, and No and Yes
+buttons with No chosen first. Left chooses No, right Yes, and a middle tap
+applies the choice and returns to the group. A middle hold returns Home
+without a change. Layout asks "Switch to Simple layout?" ("Less text, larger
+figures.") or "Switch to Full layout?" ("Names and units on every view.").
 
 Screen navigation: an arrow labelled with an item is a middle tap on that
 item. Left and right only scroll or choose, so they are left out.
@@ -178,18 +194,25 @@ flowchart TD
     Settings -- Maintenance --> Maintenance["Settings > Maintenance"]
     Display -- Settings --> Settings
     Display -- middle hold --> Home
+    Display -- Layout --> ConfirmLayout["Confirm"]
+    ConfirmLayout -- No or Yes --> Display
+    ConfirmLayout -- middle hold --> Home
     Maintenance -- Settings --> Settings
     Maintenance -- middle hold --> Home
     Maintenance -- Touch test --> TouchTest["Touch test"]
     TouchTest -- middle hold --> Maintenance
-    Maintenance -- Reset settings --> Confirm
-    Confirm -- No or Yes --> Maintenance
-    Confirm -- middle hold --> Home
+    Maintenance -- Reset settings --> ConfirmReset["Confirm"]
+    ConfirmReset -- No or Yes --> Maintenance
+    ConfirmReset -- middle hold --> Home
 ```
 
 | Item | Field | Values | Default |
 |---|---|---|---|
+| Theme | `display_theme` | Light, Dark | Light |
+| Layout | `display_layout` | Full, Simple (after a Confirm page) | Full |
 | Frontlight | `display_brightness` | Off, Low, Med, High (0, 33, 67, 100 %: about 0, 5, 10, 15 % duty) | High |
+| LED bar | `led_mode` | Off, CO₂, PM2.5, GO IAQS ([RGB bar](led.md#levels)) | CO₂ |
+| LED brightness | `led_bar_brightness` | Low, Med, High, Max (20, 50, 75, 100 %) | Max |
 | Temperature | `temperature_unit` | °C, °F | °C |
 | PM2.5 unit | `pm_standard` | µg/m³, US AQI | µg/m³ |
 | Display refresh | `display_refresh_interval` | 5, 15, 30, 60 s | 5 s |
@@ -198,11 +221,51 @@ flowchart TD
 The page edits a copy of the settings in effect. Each change is a local
 update through `Settings`, which checks configuration control and saves it.
 A refused or failed update leaves the page showing the value in effect. A
-frontlight brightness that is not one of the four levels, for example one
-set by the cloud, shows as "Custom"; a middle tap then moves to the next level
-above it. Each plot span keeps its own trend history, so changing the span
+frontlight or LED brightness that is not one of the four levels, for example
+one set by the cloud, shows as "Custom"; a middle tap then moves to the next
+level above it. Each plot span keeps its own trend history, so changing the span
 shows the history already collected for it.
 [Persistent settings](settings.md) · [Choices](../main/ooa_settings.h)
+
+## Simple Layout
+
+The Simple layout keeps the views and their order and draws them with fewer
+labels and larger figures. A layout change asks for a fast refresh.
+
+- **Summary.** CO₂ and PM2.5 in 38 px under a small name and unit, a rule,
+  then temperature, humidity (after a drop) and pressure with their units,
+  and VOC over NOx in small type. A GO IAQS score takes the half of the
+  better reading, which moves to the row in place of VOC and NOx.
+- **Score.** The score in 58 px with "/10", the category and letter, the
+  Good, Moderate and Unhealthy bands as a bar with a marker over the score,
+  and the main cause.
+- **CO₂ and PM2.5 glance.** A face for the level at the left, one per
+  category from the best, and the reading in 50 px, or 38 px when it does
+  not fit, under its name and unit.
+- **Settings, Confirm and Touch test.** The title is the path in small type
+  ("Settings > Display"), left out on the main carousel. On Settings, side
+  slots show the item name only; on Settings and Confirm, the pad legend
+  shows the symbols only.
+
+The trends and System look the same in both layouts.
+[Home layouts](../main/display/screens/ooa_home_screen.cpp) ·
+[Faces](../main/display/screens/ooa_faces.cpp) ·
+[Settings layout](../main/display/screens/ooa_settings_screen.cpp)
+
+## Dark Theme
+
+With the Dark theme, the screens are drawn as in the Light theme, and the
+display service then inverts the visible pixels, so the panel shows white ink
+on black. The RAM padding beyond the 122 visible columns stays white. Header
+bars on Summary become a 1 px rule along their bottom, with a 2 px rule along
+the top of the reading strip, and the glance level sits under a rule instead
+of in a filled band, so no large white areas appear. Changing the theme asks
+for a full refresh, as every pixel flips. The display service sets the panel
+border to the paper colour, black or white, which the panel applies from the
+next full or fast refresh.
+[Display service](../main/display/ooa_display_service.cpp) ·
+[Panel border](../../../components/airgradient-display/README.md) ·
+[Home layouts](../main/display/screens/ooa_home_screen.cpp)
 
 ## Frontlight
 

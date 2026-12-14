@@ -71,6 +71,15 @@ void Orchestrator::apply_settings() {
   _svc.display_service.set_frontlight_brightness(static_cast<uint8_t>(data.display_brightness));
   _svc.display_service.set_refresh_interval_ms(
       static_cast<uint32_t>(data.display_refresh_interval) * 1000u);
+  update_led();
+}
+
+void Orchestrator::update_led() {
+  // The bar follows the readings the display shows.
+  const SettingsData &data = _settings.data();
+  _ui_manager.set_settings(data);
+  const Measures readings = _ui_manager.shown_readings(_raw_readings);
+  _svc.led_service.show(led_levels::frame(data.led_mode, readings), data.led_bar_brightness);
 }
 
 bool Orchestrator::start() {
@@ -85,6 +94,8 @@ bool Orchestrator::start() {
   }
   if (!_svc.led_service.start()) {
     AG_LOGW(TAG, "Failed to start LED service task");
+  } else {
+    update_led();
   }
   if (!_svc.touch_service.start(_events)) {
     AG_LOGW(TAG, "Failed to start touch service");
@@ -107,7 +118,7 @@ void Orchestrator::handle_sensor_data(const SensorData &data) {
   record_sensor_reading(data);
   _ui_manager.add_sample(data, RTOS::get_time_ms());
   update_display();
-  _svc.led_service.show(LedIndication::WifiConnected);
+  update_led();
 }
 
 void Orchestrator::set_device_info(const DeviceInfo &device) {

@@ -53,17 +53,27 @@ void chevron_right(u8g2_t &r, int x, int base, int h) {
 }
 
 // "Settings" at the top left; inside a group, followed by a chevron and the
-// group name in the small font.
-void title(u8g2_t &r, const char *group) {
+// group name in the small font. Simple layout: the path in the small font,
+// nothing on the main items.
+void title(u8g2_t &r, const char *group, bool simple) {
+  const bool in_group = group[0] != '\0';
+  if (simple && !in_group) {
+    return;
+  }
+  int base = TITLE_BASE;
   u8g2_SetFont(&r, u8g2_font_helvB14_tf);
-  text(r, MARGIN, TITLE_BASE, "Settings");
-  if (group[0] == '\0') {
+  if (simple) {
+    base = TITLE_BASE - 2;
+    u8g2_SetFont(&r, u8g2_font_helvR08_tr);
+  }
+  text(r, MARGIN, base, "Settings");
+  if (!in_group) {
     return;
   }
   const int chevron_x = MARGIN + text_width(r, "Settings") + 4;
-  chevron_right(r, chevron_x, TITLE_BASE, 8);
+  chevron_right(r, chevron_x, base, 8);
   u8g2_SetFont(&r, u8g2_font_helvR08_tr);
-  text(r, chevron_x + CHEVRON_W + 5, TITLE_BASE, group);
+  text(r, chevron_x + CHEVRON_W + 5, base, group);
 }
 
 // The name centred on cx; split at its last space onto two lines when it is
@@ -84,8 +94,10 @@ void slot_name(u8g2_t &r, int cx, int base, int max_w, const char *name) {
 }
 
 // One carousel slot: the centre one filled with paper text, the side ones
-// outlined. A slot shows its name and value, or the name alone.
-void draw_slot(u8g2_t &r, int x, int w, const char *name, const char *value, bool centre) {
+// outlined. A slot shows its name and value, or the name alone; a side slot
+// of the Simple layout shows its name only.
+void draw_slot(u8g2_t &r, int x, int w, const char *name, const char *value, bool centre,
+               bool simple) {
   if (centre) {
     u8g2_DrawBox(&r, x, SLOT_TOP, w, SLOT_H);
     u8g2_SetDrawColor(&r, PAPER);
@@ -94,7 +106,7 @@ void draw_slot(u8g2_t &r, int x, int w, const char *name, const char *value, boo
   }
   const int cx = x + w / 2;
   const int max_w = w - 10;
-  if (value[0] == '\0') {
+  if (value[0] == '\0' || (simple && !centre)) {
     u8g2_SetFont(&r, centre ? u8g2_font_helvB10_tr : u8g2_font_helvR08_tr);
     slot_name(r, cx, SLOT_TOP + SLOT_H / 2 + 4, max_w, name);
   } else {
@@ -110,9 +122,15 @@ void draw_slot(u8g2_t &r, int x, int w, const char *name, const char *value, boo
 }
 
 // Pad legend along the bottom, laid out like the pads: left, middle, right.
-// An empty middle label leaves the dot alone.
-void pad_legend(u8g2_t &r, const char *left, const char *middle, const char *right) {
+// An empty middle label leaves the dot alone. Simple layout: the symbols only.
+void pad_legend(u8g2_t &r, const char *left, const char *middle, const char *right, bool simple) {
   const int w = width(r);
+  if (simple) {
+    triangle_left(r, MARGIN, LEGEND_BASE);
+    u8g2_DrawDisc(&r, w / 2, LEGEND_BASE - 4, 3, U8G2_DRAW_ALL);
+    triangle_right(r, w - MARGIN - 5, LEGEND_BASE);
+    return;
+  }
   u8g2_SetFont(&r, u8g2_font_helvR08_tr);
   triangle_left(r, MARGIN, LEGEND_BASE);
   text(r, MARGIN + 9, LEGEND_BASE, left);
@@ -136,8 +154,8 @@ void middle_legend(u8g2_t &r, const char *label) {
 }
 
 // The Settings title, the item name at the top right and the rule below.
-void header(u8g2_t &r, const char *group, const char *item) {
-  title(r, group);
+void header(u8g2_t &r, const char *group, const char *item, bool simple) {
+  title(r, group, simple);
   u8g2_SetFont(&r, u8g2_font_helvR08_tr);
   text_right(r, width(r) - MARGIN, TITLE_BASE - 2, item);
   u8g2_DrawBox(&r, MARGIN, RULE_Y, width(r) - 2 * MARGIN, 4);
@@ -164,7 +182,8 @@ void draw_settings_screen(u8g2_t &renderer, const DisplayValues &values) {
   const SettingsCarousel &carousel = settings != nullptr ? *settings : empty_carousel;
   begin(renderer);
   const int w = width(renderer);
-  title(renderer, carousel.group);
+  const bool simple = values.style.simple;
+  title(renderer, carousel.group, simple);
   char position[16];
   std::snprintf(position, sizeof(position), "%d / %d", carousel.position + 1, carousel.count);
   u8g2_SetFont(&renderer, u8g2_font_helvR08_tr);
@@ -173,11 +192,11 @@ void draw_settings_screen(u8g2_t &renderer, const DisplayValues &values) {
 
   const int centre_x = MARGIN + SIDE_SLOT_W + SLOT_GAP;
   const int right_x = w - MARGIN - SIDE_SLOT_W;
-  draw_slot(renderer, MARGIN, SIDE_SLOT_W, carousel.names[0], carousel.values[0], false);
+  draw_slot(renderer, MARGIN, SIDE_SLOT_W, carousel.names[0], carousel.values[0], false, simple);
   draw_slot(renderer, centre_x, right_x - SLOT_GAP - centre_x, carousel.names[1],
-            carousel.values[1], true);
-  draw_slot(renderer, right_x, SIDE_SLOT_W, carousel.names[2], carousel.values[2], false);
-  pad_legend(renderer, "prev", "", "next");
+            carousel.values[1], true, simple);
+  draw_slot(renderer, right_x, SIDE_SLOT_W, carousel.names[2], carousel.values[2], false, simple);
+  pad_legend(renderer, "prev", "", "next", simple);
 }
 
 void draw_touch_test_screen(u8g2_t &renderer, const DisplayValues &values) {
@@ -185,7 +204,7 @@ void draw_touch_test_screen(u8g2_t &renderer, const DisplayValues &values) {
   const TouchTestData empty;
   const TouchTestData &touch_test = data != nullptr ? *data : empty;
   begin(renderer);
-  header(renderer, "Maintenance", "Touch test");
+  header(renderer, "Maintenance", "Touch test", values.style.simple);
   static constexpr const char *PAD_NAMES[TouchTestData::PADS] = {"Left", "Middle", "Right"};
   constexpr int CELL_W = 76;
   constexpr int CELL_GAP = 6;
@@ -209,7 +228,7 @@ void draw_confirm_screen(u8g2_t &renderer, const DisplayValues &values) {
   const ConfirmData &confirm = data != nullptr ? *data : empty;
   begin(renderer);
   const int w = width(renderer);
-  header(renderer, confirm.group, confirm.item);
+  header(renderer, confirm.group, confirm.item, values.style.simple);
   u8g2_SetFont(&renderer, u8g2_font_helvB14_tf);
   text_centre(renderer, w / 2, 46, confirm.question);
   u8g2_SetFont(&renderer, u8g2_font_helvR08_tr);
@@ -221,5 +240,5 @@ void draw_confirm_screen(u8g2_t &renderer, const DisplayValues &values) {
   answer_button(renderer, w / 2 - BUTTON_GAP / 2 - BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H, "No",
                 !confirm.yes);
   answer_button(renderer, w / 2 + BUTTON_GAP / 2, BUTTON_Y, BUTTON_W, BUTTON_H, "Yes", confirm.yes);
-  pad_legend(renderer, "no", "confirm", "yes");
+  pad_legend(renderer, "no", "confirm", "yes", values.style.simple);
 }

@@ -24,7 +24,7 @@ TEST_CASE("The UI manager builds independent Summary snapshots", "[oneopenair][u
   const DisplayValues &startup = startup_update.values;
   CHECK(startup.screen == Screen::Summary);
   CHECK(startup.marks.current == 0);
-  CHECK(startup.marks.count == ui_model::VIEW_COUNT);
+  CHECK(startup.marks.count == ui_model::shown_view_count(SettingsData{}));
   CHECK(startup_update.refresh.refresh == Refresh::Partial);
   CHECK_FALSE(startup_update.refresh.immediate);
   CHECK_FALSE(startup.readings.co2.is_valid());
@@ -179,7 +179,7 @@ TEST_CASE("The System snapshot carries the device and uptime", "[oneopenair][ui_
   show(ui, ui_model::View::System);
   const DisplayValues values = ui.build_update({}, 125 * 60 * 1000).values;
   CHECK(values.screen == Screen::System);
-  CHECK(values.marks.current == ui_model::VIEW_COUNT - 1);
+  CHECK(values.marks.current == ui_model::shown_view_count(SettingsData{}) - 1);
   CHECK(std::string(std::get<SystemData>(values.data).device.serial) == "abc123");
   CHECK(std::string(std::get<SystemData>(values.data).device.model) == "I-10PSL-DE");
   CHECK(std::get<SystemData>(values.data).uptime_min == 125);
@@ -314,16 +314,18 @@ TEST_CASE("The Settings snapshot carries the carousel", "[oneopenair][ui_manager
   ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // open Display
   ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   const DisplayUpdate update = ui.build_update({}, 0, ui_model::Redraw::Partial);
   const DisplayValues &values = update.values;
   CHECK(values.screen == Screen::Settings);
-  CHECK(std::get<SettingsCarousel>(values.data).position == 1);
-  CHECK(std::get<SettingsCarousel>(values.data).count == 6);
+  CHECK(std::get<SettingsCarousel>(values.data).position == 2);
+  CHECK(std::get<SettingsCarousel>(values.data).count == 10);
   CHECK(std::string(std::get<SettingsCarousel>(values.data).group) == "Display");
-  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[0]) == "Settings");
-  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[1]) == "Frontlight");
-  CHECK(std::string(std::get<SettingsCarousel>(values.data).values[1]) == "High");
-  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[2]) == "Temperature");
+  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[0]) == "Theme");
+  CHECK(std::string(std::get<SettingsCarousel>(values.data).values[0]) == "Light");
+  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[1]) == "Layout");
+  CHECK(std::string(std::get<SettingsCarousel>(values.data).values[1]) == "Full");
+  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[2]) == "Frontlight");
   CHECK(update.refresh.refresh == Refresh::Partial);
   CHECK(update.refresh.immediate);
 }
@@ -430,4 +432,38 @@ TEST_CASE("PM2.5 trends follow the PM2.5 unit", "[oneopenair][ui_manager]") {
   REQUIRE(std::get<TrendData>(values.data).plot.count == 1);
   CHECK(std::get<TrendData>(values.data).plot.points[0] == air_quality::pm25_to_us_aqi(35.0f));
   CHECK(std::get<TrendData>(values.data).plot.axis_step == 10);
+}
+
+TEST_CASE("Summary and Score snapshots carry the GO IAQS score", "[oneopenair][ui_manager]") {
+  UIManager ui;
+  Measures readings{};
+  readings.co2 = CO2Data{1100}; // sub-score 6
+  readings.pm_a.pm_25 = 5.0f;   // sub-score 9
+  DisplayUpdate update = ui.build_update(readings, 0);
+  REQUIRE(std::holds_alternative<SummaryData>(update.values.data));
+  CHECK(std::get<SummaryData>(update.values.data).iaqs_slot == ui_model::SLOT_NONE);
+  CHECK(update.values.marks.count == ui_model::VIEW_COUNT - 1);
+
+  SettingsData settings;
+  settings.led_mode = LedMode::Iaqs;
+  ui.set_settings(settings);
+  update = ui.build_update(readings, 0);
+  CHECK(update.values.marks.count == ui_model::VIEW_COUNT);
+  const auto &summary = std::get<SummaryData>(update.values.data);
+  CHECK(summary.iaqs_score == 6);
+  CHECK(summary.iaqs_slot == ui_model::SLOT_PM25);
+
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
+  update = ui.build_update(readings, 0);
+  CHECK(update.values.screen == Screen::Score);
+  CHECK(update.values.marks.current == 1);
+  const auto &score = std::get<ScoreData>(update.values.data);
+  CHECK(score.score == 6);
+  CHECK(score.pm25 == 9);
+  CHECK(score.co2 == 6);
+
+  // Settings that no longer show Score return Home to Summary.
+  settings.led_mode = LedMode::Co2;
+  ui.set_settings(settings);
+  CHECK(ui.state().view == ui_model::View::Summary);
 }

@@ -34,6 +34,7 @@ of each row are off the glass and should be set to white.
 | `refresh_full()` | Full frame | Runs the full waveform and establishes the previous image. |
 | `refresh_fast()` | Full frame | Runs the fast waveform and establishes the previous image. |
 | `refresh_partial()` | Packed rectangle | Updates the region and synchronizes both RAM planes. |
+| `set_border()` | None | Sets the border colour, white or black, for the following full and fast refreshes. A partial refresh leaves the border as it is. |
 | `deep_sleep()` | None | Puts the controller to sleep with the image on the glass. |
 
 Partial coordinates use the same top-left origin as the frame. The region

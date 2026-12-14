@@ -61,7 +61,8 @@ struct CorrectionFixture : EventQueueFixture {
   }
 
   void show(ui_model::View view) {
-    while (shown().marks.current != static_cast<uint8_t>(view)) {
+    const int position = ui_model::view_position(view, settings.data());
+    while (shown().marks.current != position) {
       press(TouchPad::Right);
     }
   }
@@ -488,6 +489,8 @@ TEST_CASE_METHOD(EventQueueFixture, "OneOpenAir loads settings at start and save
   touch(TouchPad::Select, TouchAction::ShortPress);
   touch(TouchPad::Right, TouchAction::Pressed);
   touch(TouchPad::Select, TouchAction::ShortPress);
+  touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Right, TouchAction::Pressed);
   touch(TouchPad::Right, TouchAction::Pressed);
   touch(TouchPad::Select, TouchAction::ShortPress);
   CHECK(store.commit_count == 1);

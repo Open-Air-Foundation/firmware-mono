@@ -19,6 +19,8 @@
 enum class TemperatureUnit { Celsius = 0, Fahrenheit = 1 };
 enum class PmStandard { ugm3 = 0, UsAqi = 1 };
 enum class LedMode { Co2 = 0, Pm = 1, Iaqs = 2, Off = 3 };
+enum class DisplayTheme { Light = 0, Dark = 1 };   // Dark: white ink on black
+enum class DisplayLayout { Full = 0, Simple = 1 }; // Simple: less text, larger figures
 enum class ConfigurationControl { Cloud = 0, Local = 1, Both = 2 };
 
 enum class TouchPad : uint8_t { Left, Select, Right };

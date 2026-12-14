@@ -17,6 +17,8 @@
 // Choices offered on the device Settings page.
 // Percent of the frontlight range; 100 is 15% PWM duty.
 inline constexpr std::array<int, 4> FRONTLIGHT_LEVELS{0, 33, 67, 100};
+// Percent of full LED bar brightness.
+inline constexpr std::array<int, 4> LED_BAR_LEVELS{20, 50, 75, 100};
 inline constexpr std::array<int, 4> DISPLAY_REFRESH_SECONDS{5, 15, 30, 60};
 inline constexpr std::array<int, 3> PLOT_SPAN_MINUTES{60, 24 * 60, 7 * 24 * 60};
 
@@ -30,6 +32,8 @@ struct SettingsData {
   int led_bar_brightness = 100;
   int display_refresh_interval = 5; // Seconds, one of DISPLAY_REFRESH_SECONDS.
   int plot_span = 60;               // Minutes, one of PLOT_SPAN_MINUTES.
+  DisplayTheme display_theme = DisplayTheme::Light;
+  DisplayLayout display_layout = DisplayLayout::Full;
 
   int co2_abc_days = 8;          // Zero disables automatic baseline calibration.
   int tvoc_learning_offset = 12; // Hours.

@@ -20,10 +20,16 @@ constexpr std::array<const char *, FRONTLIGHT_LEVELS.size()> FRONTLIGHT_NAMES{"O
 constexpr std::array<const char *, DISPLAY_REFRESH_SECONDS.size()> REFRESH_NAMES{"5 s", "15 s",
                                                                                  "30 s", "60 s"};
 constexpr std::array<const char *, PLOT_SPAN_MINUTES.size()> PLOT_SPAN_NAMES{"1 h", "24 h", "7 d"};
+constexpr std::array<const char *, LED_BAR_LEVELS.size()> LED_BAR_LEVEL_NAMES{"Low", "Med", "High",
+                                                                              "Max"};
+// LED modes in the order the LED bar item steps through them.
+constexpr std::array<LedMode, 4> LED_MODE_ORDER{LedMode::Off, LedMode::Co2, LedMode::Pm,
+                                                LedMode::Iaqs};
 
 constexpr std::array<Item, 3> MAIN_ITEMS{Item::Exit, Item::Display, Item::Maintenance};
-constexpr std::array<Item, 6> DISPLAY_ITEMS{Item::Back,   Item::Frontlight, Item::TempUnit,
-                                            Item::PmUnit, Item::Refresh,    Item::PlotSpan};
+constexpr std::array<Item, 10> DISPLAY_ITEMS{
+    Item::Back,          Item::Theme,    Item::Layout, Item::Frontlight, Item::LedMode,
+    Item::LedBrightness, Item::TempUnit, Item::PmUnit, Item::Refresh,    Item::PlotSpan};
 constexpr std::array<Item, 3> MAINTENANCE_ITEMS{Item::Back, Item::TouchTest, Item::ResetSettings};
 
 template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
@@ -35,8 +41,35 @@ template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
   return 0;
 }
 
-View step_view(View view, int offset) {
-  const int next = (static_cast<int>(view) + offset + VIEW_COUNT) % VIEW_COUNT;
+LedMode next_led_mode(LedMode mode) {
+  for (size_t i = 0; i < LED_MODE_ORDER.size(); ++i) {
+    if (LED_MODE_ORDER[i] == mode) {
+      return LED_MODE_ORDER[(i + 1) % LED_MODE_ORDER.size()];
+    }
+  }
+  return LED_MODE_ORDER[0];
+}
+
+const char *led_mode_name(LedMode mode) {
+  switch (mode) {
+  case LedMode::Co2:
+    return "CO2";
+  case LedMode::Pm:
+    return "PM2.5";
+  case LedMode::Iaqs:
+    return "GO IAQS";
+  case LedMode::Off:
+    break;
+  }
+  return "Off";
+}
+
+// The next view shown offset steps (1 or -1) from view, wrapping around.
+View step_view(View view, int offset, const SettingsData &settings) {
+  int next = static_cast<int>(view);
+  do {
+    next = (next + offset + VIEW_COUNT) % VIEW_COUNT;
+  } while (!view_shown(static_cast<View>(next), settings));
   return static_cast<View>(next);
 }
 
@@ -52,6 +85,9 @@ template <size_t N> int choice_index(int value, const std::array<int, N> &choice
 
 // The smallest choice above value; the first choice after the largest. The
 // choices are in ascending order.
+// b after a, a after anything else.
+template <typename T> T other(T value, T a, T b) { return value == a ? b : a; }
+
 template <size_t N> int next_choice(int value, const std::array<int, N> &choices) {
   for (const int choice : choices) {
     if (choice > value) {
@@ -72,10 +108,10 @@ const char *choice_name(int value, const std::array<int, N> &choices,
 Result handle_home(State &state, Input input) {
   switch (input) {
   case Input::Left:
-    state.view = step_view(state.view, -1);
+    state.view = step_view(state.view, -1, state.settings);
     return {Redraw::Fast};
   case Input::Right:
-    state.view = step_view(state.view, 1);
+    state.view = step_view(state.view, 1, state.settings);
     return {Redraw::Fast};
   case Input::Middle:
     state.page = Page::Settings;
@@ -124,8 +160,89 @@ Result handle_confirm(State &state, Input input) {
   }
   state.page = Page::Settings;
   Result r{Redraw::Fast};
-  r.reset_settings = state.confirm_yes && state.confirm_item == Item::ResetSettings;
+  if (!state.confirm_yes) {
+    return r;
+  }
+  if (state.confirm_item == Item::ResetSettings) {
+    r.reset_settings = true;
+  } else if (state.confirm_item == Item::Layout) {
+    DisplayLayout &layout = state.settings.display_layout;
+    layout = other(layout, DisplayLayout::Full, DisplayLayout::Simple);
+    r.settings_changed = true;
+  }
   return r;
+}
+
+// Opens the group of the centre main item at its first item.
+void open_group(State &state) {
+  Group group = Group::Maintenance;
+  if (item_at(state.group, state.item) == Item::Display) {
+    group = Group::Display;
+  }
+  state.group = group;
+  state.item = 0;
+}
+
+// Returns to the main items, on the item that opened the group.
+void close_group(State &state) {
+  Item opener = Item::Maintenance;
+  if (state.group == Group::Display) {
+    opener = Item::Display;
+  }
+  state.item = index_of(MAIN_ITEMS, opener);
+  state.group = Group::Main;
+}
+
+void open_touch_test(State &state) {
+  state.page = Page::TouchTest;
+  for (int &count : state.touch_counts) {
+    count = 0;
+  }
+}
+
+// Asks about the centre item, with No chosen first.
+void open_confirm(State &state) {
+  state.page = Page::Confirm;
+  state.confirm_item = item_at(state.group, state.item);
+  state.confirm_yes = false;
+}
+
+// Steps a Display item to its next value. A LED mode without the open view
+// returns Home to Summary.
+void step_value(State &state, Item item) {
+  SettingsData &s = state.settings;
+  switch (item) {
+  case Item::Theme:
+    s.display_theme = other(s.display_theme, DisplayTheme::Light, DisplayTheme::Dark);
+    break;
+  case Item::Frontlight:
+    s.display_brightness = next_choice(s.display_brightness, FRONTLIGHT_LEVELS);
+    break;
+  case Item::LedMode:
+    s.led_mode = next_led_mode(s.led_mode);
+    break;
+  case Item::LedBrightness:
+    s.led_bar_brightness = next_choice(s.led_bar_brightness, LED_BAR_LEVELS);
+    break;
+  case Item::TempUnit:
+    s.temperature_unit =
+        other(s.temperature_unit, TemperatureUnit::Celsius, TemperatureUnit::Fahrenheit);
+    break;
+  case Item::PmUnit:
+    s.pm_standard = other(s.pm_standard, PmStandard::ugm3, PmStandard::UsAqi);
+    break;
+  case Item::Refresh:
+    s.display_refresh_interval = next_choice(s.display_refresh_interval, DISPLAY_REFRESH_SECONDS);
+    break;
+  case Item::PlotSpan:
+    s.plot_span = next_choice(s.plot_span, PLOT_SPAN_MINUTES);
+    break;
+  default:
+    return;
+  }
+  if (!view_shown(state.view, s)) {
+    state.view = View::Summary;
+  }
 }
 
 Result handle_settings(State &state, Input input) {
@@ -142,52 +259,33 @@ Result handle_settings(State &state, Input input) {
   case Input::Middle:
     break;
   }
-  SettingsData &s = state.settings;
-  switch (item_at(state.group, state.item)) {
+  const Item item = item_at(state.group, state.item);
+  switch (item) {
   case Item::Exit:
     state.page = Page::Home;
     return {Redraw::Fast};
   case Item::Display:
   case Item::Maintenance:
-    state.group =
-        item_at(state.group, state.item) == Item::Display ? Group::Display : Group::Maintenance;
-    state.item = 0;
+    open_group(state);
     return {Redraw::Fast};
   case Item::Back:
-    // Back lands on the item that opened the group.
-    state.item =
-        index_of(MAIN_ITEMS, state.group == Group::Display ? Item::Display : Item::Maintenance);
-    state.group = Group::Main;
+    close_group(state);
     return {Redraw::Fast};
   case Item::TouchTest:
-    state.page = Page::TouchTest;
-    for (int &count : state.touch_counts) {
-      count = 0;
-    }
+    open_touch_test(state);
     return {Redraw::Fast};
   case Item::ResetSettings:
-    state.page = Page::Confirm;
-    state.confirm_item = Item::ResetSettings;
-    state.confirm_yes = false;
+  case Item::Layout:
+    open_confirm(state);
     return {Redraw::Fast};
-  case Item::Frontlight:
-    s.display_brightness = next_choice(s.display_brightness, FRONTLIGHT_LEVELS);
-    break;
-  case Item::TempUnit:
-    s.temperature_unit = s.temperature_unit == TemperatureUnit::Celsius
-                             ? TemperatureUnit::Fahrenheit
-                             : TemperatureUnit::Celsius;
-    break;
-  case Item::PmUnit:
-    s.pm_standard = s.pm_standard == PmStandard::ugm3 ? PmStandard::UsAqi : PmStandard::ugm3;
-    break;
-  case Item::Refresh:
-    s.display_refresh_interval = next_choice(s.display_refresh_interval, DISPLAY_REFRESH_SECONDS);
-    break;
-  case Item::PlotSpan:
-    s.plot_span = next_choice(s.plot_span, PLOT_SPAN_MINUTES);
+  case Item::Theme:
+    step_value(state, item);
+    // Every pixel flips; a partial refresh would leave afterimages.
+    return {Redraw::Full, true};
+  default:
     break;
   }
+  step_value(state, item);
   return {Redraw::Partial, true};
 }
 
@@ -272,18 +370,42 @@ const char *group_name(Group group) {
   return "";
 }
 
-const char *confirm_question(Item item) {
-  return item == Item::ResetSettings ? "Reset settings?" : "";
+const char *confirm_question(Item item, const SettingsData &settings) {
+  const bool simple = settings.display_layout == DisplayLayout::Simple;
+  switch (item) {
+  case Item::ResetSettings:
+    return "Reset settings?";
+  case Item::Layout:
+    return simple ? "Switch to Full layout?" : "Switch to Simple layout?";
+  default:
+    return "";
+  }
 }
 
-const char *confirm_detail(Item item) {
-  return item == Item::ResetSettings ? "Restores every setting to its default." : "";
+const char *confirm_detail(Item item, const SettingsData &settings) {
+  const bool simple = settings.display_layout == DisplayLayout::Simple;
+  switch (item) {
+  case Item::ResetSettings:
+    return "Restores every setting to its default.";
+  case Item::Layout:
+    return simple ? "Names and units on every view." : "Less text, larger figures.";
+  default:
+    return "";
+  }
 }
 
 const char *item_name(Item item) {
   switch (item) {
+  case Item::Theme:
+    return "Theme";
+  case Item::Layout:
+    return "Layout";
   case Item::Frontlight:
     return "Frontlight";
+  case Item::LedMode:
+    return "LED bar";
+  case Item::LedBrightness:
+    return "LED brightness";
   case Item::TempUnit:
     return "Temperature";
   case Item::PmUnit:
@@ -312,6 +434,14 @@ const char *item_value(Item item, const SettingsData &settings) {
   switch (item) {
   case Item::Frontlight:
     return choice_name(settings.display_brightness, FRONTLIGHT_LEVELS, FRONTLIGHT_NAMES, "Custom");
+  case Item::Theme:
+    return settings.display_theme == DisplayTheme::Dark ? "Dark" : "Light";
+  case Item::Layout:
+    return settings.display_layout == DisplayLayout::Simple ? "Simple" : "Full";
+  case Item::LedMode:
+    return led_mode_name(settings.led_mode);
+  case Item::LedBrightness:
+    return choice_name(settings.led_bar_brightness, LED_BAR_LEVELS, LED_BAR_LEVEL_NAMES, "Custom");
   case Item::TempUnit:
     return settings.temperature_unit == TemperatureUnit::Fahrenheit ? "\xc2\xb0"
                                                                       "F"
@@ -336,6 +466,53 @@ const char *item_value(Item item, const SettingsData &settings) {
   return "";
 }
 
+bool view_shown(View view, const SettingsData &settings) {
+  return view != View::Score || settings.led_mode == LedMode::Iaqs;
+}
+
+int shown_view_count(const SettingsData &settings) {
+  int count = 0;
+  for (int v = 0; v < VIEW_COUNT; ++v) {
+    count += view_shown(static_cast<View>(v), settings) ? 1 : 0;
+  }
+  return count;
+}
+
+int view_position(View view, const SettingsData &settings) {
+  int position = 0;
+  for (int v = 0; v < static_cast<int>(view); ++v) {
+    position += view_shown(static_cast<View>(v), settings) ? 1 : 0;
+  }
+  return position;
+}
+
+GoIaqs goiaqs(const Measures &readings) {
+  GoIaqs iaqs;
+  if (readings.pm_a.is_pm_25_valid()) {
+    iaqs.pm25 = air_quality::pm25_to_goiaqs(readings.pm_a.pm_25);
+  }
+  if (readings.co2.is_valid()) {
+    iaqs.co2 = air_quality::co2_to_goiaqs(readings.co2.co2);
+  }
+  const int subs[] = {iaqs.pm25, iaqs.co2};
+  iaqs.score = air_quality::goiaqs_score(subs, 2);
+  return iaqs;
+}
+
+int goiaqs_summary_slot(const GoIaqs &iaqs, int previous) {
+  constexpr int MISSING = air_quality::INVALID_GOIAQS;
+  if (iaqs.pm25 == MISSING && iaqs.co2 == MISSING) {
+    return SLOT_NONE;
+  }
+  if (iaqs.co2 == MISSING || (iaqs.pm25 != MISSING && iaqs.co2 > iaqs.pm25)) {
+    return SLOT_CO2;
+  }
+  if (iaqs.pm25 == MISSING || iaqs.pm25 > iaqs.co2) {
+    return SLOT_PM25;
+  }
+  return previous != SLOT_NONE ? previous : SLOT_PM25;
+}
+
 int plot_span_index(int minutes) {
   const int index = choice_index(minutes, PLOT_SPAN_MINUTES);
   return index < 0 ? 0 : index;
@@ -357,6 +534,21 @@ const char *level_name(air_quality::Co2Category category) {
   case Co2Category::VeryUnhealthy:
     return "Very unhealthy";
   case Co2Category::Invalid:
+    break;
+  }
+  return "";
+}
+
+const char *level_name(air_quality::GoIaqsCategory category) {
+  using air_quality::GoIaqsCategory;
+  switch (category) {
+  case GoIaqsCategory::Good:
+    return "Good";
+  case GoIaqsCategory::Moderate:
+    return "Moderate";
+  case GoIaqsCategory::Unhealthy:
+    return "Unhealthy";
+  case GoIaqsCategory::Invalid:
     break;
   }
   return "";

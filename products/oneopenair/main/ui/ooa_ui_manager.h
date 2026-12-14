@@ -29,7 +29,11 @@ public:
   // A copy of the active settings: the Settings page edits it, and snapshots
   // take their units, plot span and corrections from it. The owner refreshes it
   // before each update and touch, and after it accepts or rejects a change.
+  // A Home view the settings no longer show returns to Summary.
   void set_settings(const SettingsData &settings);
+  // The readings the screens show: with display_compensated_values set, the
+  // settings' corrections applied to raw_readings, else raw_readings.
+  Measures shown_readings(const Measures &raw_readings) const;
   const SettingsData &settings() const;
 
   // Shown on the System view.
@@ -44,9 +48,10 @@ public:
   // None: a sensor update, shown at the display's refresh interval. Otherwise
   // the reply to an input, shown at once with the matching refresh. With
   // display_compensated_values set, the settings' corrections are applied to
-  // the snapshot and to each trend point on demand.
+  // the snapshot and to each trend point on demand. Summary remembers the
+  // column of the GO IAQS score across updates.
   DisplayUpdate build_update(const Measures &raw_readings, uint64_t now_ms,
-                             ui_model::Redraw redraw = ui_model::Redraw::None) const;
+                             ui_model::Redraw redraw = ui_model::Redraw::None);
 
   // Turns a touch action into a UI input and applies it to the UI state.
   // Left and right act when pressed; the middle pad's short press is Middle
@@ -68,11 +73,15 @@ private:
   void close_buckets(uint64_t now_ms);
   int16_t make_plot_point(Metric metric, int plot_span, int index, float scale) const;
   Plot make_plot(Metric metric, int plot_span) const;
+  // Summary data while the LED bar shows GO IAQS; updates _iaqs_slot.
+  SummaryData make_summary(const Measures &readings);
+  ScoreData make_score(const Measures &readings) const;
 
   ui_model::State _state;
   DeviceInfo _device;
   Trend _trends[METRIC_COUNT][PLOT_SPANS];
   uint64_t _bucket_end_ms[PLOT_SPANS] = {};
+  int _iaqs_slot = ui_model::SLOT_NONE; // Summary column of the GO IAQS score
 };
 
 #endif // OOA_UI_MANAGER_H

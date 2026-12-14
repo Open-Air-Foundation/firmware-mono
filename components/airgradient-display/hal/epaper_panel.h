@@ -22,6 +22,9 @@ public:
     uint16_t height;
   };
 
+  // Colour of the border around the active area.
+  enum class Border : uint8_t { White, Black };
+
   virtual ~EpaperPanel() = default;
 
   // Call from a single task or serialize access externally. init() attaches
@@ -36,6 +39,10 @@ public:
   // Supply only this rectangle's rows, packed contiguously. x and width
   // are multiples of 8. Requires a synchronized previous image.
   virtual bool refresh_partial(Region region, const uint8_t *pixels, size_t size) = 0;
+
+  // Border colour for the following full and fast refreshes; white until set.
+  // A partial refresh leaves the border as it is.
+  virtual void set_border(Border border) = 0;
 
   // The image remains on the glass. A full-frame refresh wakes the panel.
   virtual bool deep_sleep() = 0;

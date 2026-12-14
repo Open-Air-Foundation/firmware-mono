@@ -43,6 +43,8 @@ Screen screen_for(ui_model::View view) {
     return Screen::RhTrend;
   case ui_model::View::System:
     return Screen::System;
+  case ui_model::View::Score:
+    return Screen::Score;
   case ui_model::View::Summary:
   case ui_model::View::Count:
     break;
@@ -50,25 +52,30 @@ Screen screen_for(ui_model::View view) {
   return Screen::Summary;
 }
 
-const char *level_name(ui_model::View view, const Measures &readings) {
+// Level name and face of the CO2 or PM2.5 glance view; none for an invalid
+// reading. The faces follow the categories in order, the best first.
+GlanceData make_glance(ui_model::View view, const Measures &readings) {
+  GlanceData glance;
   switch (view) {
   case ui_model::View::Co2:
     if (readings.co2.is_valid()) {
       const auto category = air_quality::co2_to_category(readings.co2.co2);
-      return ui_model::level_name(category);
+      glance.level = ui_model::level_name(category);
+      glance.face = static_cast<int>(category) - 1;
     }
     break;
   case ui_model::View::Pm25:
     if (readings.pm_a.is_pm_25_valid()) {
       const int aqi = air_quality::pm25_to_us_aqi(readings.pm_a.pm_25);
       const auto category = air_quality::us_aqi_to_category(aqi);
-      return ui_model::level_name(category);
+      glance.level = ui_model::level_name(category);
+      glance.face = static_cast<int>(category) - 1;
     }
     break;
   default:
     break;
   }
-  return "";
+  return glance;
 }
 
 float to_fahrenheit(float celsius) { return celsius * 9.0f / 5.0f + 32.0f; }
@@ -89,8 +96,8 @@ TouchTestData make_touch_test(const ui_model::State &state) {
 
 ConfirmData make_confirm(const ui_model::State &state) {
   return {ui_model::group_name(state.group), ui_model::item_name(state.confirm_item),
-          ui_model::confirm_question(state.confirm_item),
-          ui_model::confirm_detail(state.confirm_item), state.confirm_yes};
+          ui_model::confirm_question(state.confirm_item, state.settings),
+          ui_model::confirm_detail(state.confirm_item, state.settings), state.confirm_yes};
 }
 
 SettingsCarousel make_carousel(const ui_model::State &state) {
@@ -137,7 +144,12 @@ void UIManager::add_to_trends(Metric metric, float value) {
   }
 }
 
-void UIManager::set_settings(const SettingsData &settings) { _state.settings = settings; }
+void UIManager::set_settings(const SettingsData &settings) {
+  _state.settings = settings;
+  if (!ui_model::view_shown(_state.view, settings)) {
+    _state.view = ui_model::View::Summary;
+  }
+}
 
 const SettingsData &UIManager::settings() const { return _state.settings; }
 
@@ -267,20 +279,44 @@ Plot UIManager::make_plot(Metric metric, int plot_span) const {
   return plot;
 }
 
+Measures UIManager::shown_readings(const Measures &raw_readings) const {
+  const SettingsData &settings = _state.settings;
+  if (settings.display_compensated_values) {
+    return apply_corrections(raw_readings, settings.corrections);
+  }
+  return raw_readings;
+}
+
+SummaryData UIManager::make_summary(const Measures &readings) {
+  SummaryData summary;
+  if (_state.settings.led_mode != LedMode::Iaqs) {
+    _iaqs_slot = ui_model::SLOT_NONE;
+    return summary;
+  }
+  const ui_model::GoIaqs iaqs = ui_model::goiaqs(readings);
+  _iaqs_slot = ui_model::goiaqs_summary_slot(iaqs, _iaqs_slot);
+  summary.iaqs_score = iaqs.score;
+  summary.iaqs_slot = _iaqs_slot;
+  return summary;
+}
+
+ScoreData UIManager::make_score(const Measures &readings) const {
+  const ui_model::GoIaqs iaqs = ui_model::goiaqs(readings);
+  return ScoreData{iaqs.score, iaqs.pm25, iaqs.co2};
+}
+
 DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now_ms,
-                                      ui_model::Redraw redraw) const {
+                                      ui_model::Redraw redraw) {
   DisplayUpdate update{};
   DisplayValues &values = update.values;
   const SettingsData &settings = _state.settings;
   const int span = ui_model::plot_span_index(settings.plot_span);
   values.screen = screen_for(_state.view);
-  if (settings.display_compensated_values) {
-    values.readings = apply_corrections(raw_readings, settings.corrections);
-  } else {
-    values.readings = raw_readings;
-  }
+  values.readings = shown_readings(raw_readings);
   values.style.fahrenheit = settings.temperature_unit == TemperatureUnit::Fahrenheit;
   values.style.us_aqi = settings.pm_standard == PmStandard::UsAqi;
+  values.style.dark = settings.display_theme == DisplayTheme::Dark;
+  values.style.simple = settings.display_layout == DisplayLayout::Simple;
   if (_state.page == ui_model::Page::Settings) {
     values.screen = Screen::Settings;
   } else if (_state.page == ui_model::Page::TouchTest) {
@@ -288,12 +324,13 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   } else if (_state.page == ui_model::Page::Confirm) {
     values.screen = Screen::Confirm;
   } else {
-    values.marks = {static_cast<uint8_t>(_state.view), static_cast<uint8_t>(ui_model::VIEW_COUNT)};
+    values.marks = {static_cast<uint8_t>(ui_model::view_position(_state.view, settings)),
+                    static_cast<uint8_t>(ui_model::shown_view_count(settings))};
   }
   switch (values.screen) {
   case Screen::Co2Glance:
   case Screen::Pm25Glance:
-    values.data = GlanceData{level_name(_state.view, values.readings)};
+    values.data = make_glance(_state.view, values.readings);
     break;
   case Screen::Co2Trend:
     values.data = TrendData{make_plot(Metric::Co2, span)};
@@ -320,6 +357,10 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
     values.data = make_confirm(_state);
     break;
   case Screen::Summary:
+    values.data = make_summary(values.readings);
+    break;
+  case Screen::Score:
+    values.data = make_score(values.readings);
     break;
   }
   switch (redraw) {

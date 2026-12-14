@@ -85,7 +85,7 @@ TEST_CASE("Settings: groups open at Back and Back returns to the group's item",
   CHECK(state.group == Group::Display);
   CHECK(ui_model::item_at(state.group, state.item) == Item::Back);
   CHECK(std::string(ui_model::group_name(state.group)) == "Display");
-  CHECK(ui_model::item_count(Group::Display) == 6);
+  CHECK(ui_model::item_count(Group::Display) == 10);
 
   ui_model::handle(state, Input::Middle);
   CHECK(state.group == Group::Main);
@@ -256,4 +256,155 @@ TEST_CASE("Air quality categories have display names", "[oneopenair][ui_model]")
         "Unhealthy (sensitive)");
   CHECK(std::string(ui_model::level_name(UsAqiCategory::Hazardous)) == "Hazardous");
   CHECK(std::string(ui_model::level_name(UsAqiCategory::Invalid)).empty());
+}
+
+TEST_CASE("Settings: Theme switches between Light and Dark with a full refresh",
+          "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  state.page = Page::Settings;
+  state.group = ui_model::Group::Display;
+  while (ui_model::item_at(state.group, state.item) != Item::Theme) {
+    ui_model::handle(state, Input::Right);
+  }
+  CHECK(std::string(ui_model::item_value(Item::Theme, state.settings)) == "Light");
+  const ui_model::Result r = ui_model::handle(state, Input::Middle);
+  CHECK(r.redraw == Redraw::Full);
+  CHECK(r.settings_changed);
+  CHECK(state.settings.display_theme == DisplayTheme::Dark);
+  CHECK(std::string(ui_model::item_value(Item::Theme, state.settings)) == "Dark");
+  ui_model::handle(state, Input::Middle);
+  CHECK(state.settings.display_theme == DisplayTheme::Light);
+}
+
+TEST_CASE("Settings: LED bar and LED brightness step through their choices",
+          "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  state.page = Page::Settings;
+  state.group = ui_model::Group::Display;
+  auto step = [&](Item item) {
+    while (ui_model::item_at(state.group, state.item) != item) {
+      ui_model::handle(state, Input::Right);
+    }
+    const ui_model::Result r = ui_model::handle(state, Input::Middle);
+    CHECK(r.settings_changed);
+    return std::string(ui_model::item_value(item, state.settings));
+  };
+  CHECK(std::string(ui_model::item_value(Item::LedMode, state.settings)) == "CO2");
+  CHECK(step(Item::LedMode) == "PM2.5");
+  CHECK(state.settings.led_mode == LedMode::Pm);
+  CHECK(step(Item::LedMode) == "GO IAQS");
+  CHECK(step(Item::LedMode) == "Off");
+  CHECK(step(Item::LedMode) == "CO2");
+
+  CHECK(std::string(ui_model::item_value(Item::LedBrightness, state.settings)) == "Max");
+  CHECK(step(Item::LedBrightness) == "Low");
+  CHECK(state.settings.led_bar_brightness == 20);
+  CHECK(step(Item::LedBrightness) == "Med");
+  CHECK(step(Item::LedBrightness) == "High");
+  state.settings.led_bar_brightness = 40;
+  CHECK(std::string(ui_model::item_value(Item::LedBrightness, state.settings)) == "Custom");
+  CHECK(step(Item::LedBrightness) == "Med");
+}
+
+TEST_CASE("Home: Score is shown only while the LED bar shows GO IAQS", "[oneopenair][ui_model]") {
+  ui_model::State state;
+  CHECK_FALSE(ui_model::view_shown(View::Score, state.settings));
+  CHECK(ui_model::shown_view_count(state.settings) == ui_model::VIEW_COUNT - 1);
+  ui_model::handle(state, Input::Right);
+  CHECK(state.view == View::Co2);
+  CHECK(ui_model::view_position(View::Co2, state.settings) == 1);
+
+  state.settings.led_mode = LedMode::Iaqs;
+  CHECK(ui_model::shown_view_count(state.settings) == ui_model::VIEW_COUNT);
+  CHECK(ui_model::view_position(View::Co2, state.settings) == 2);
+  ui_model::handle(state, Input::Left);
+  CHECK(state.view == View::Score);
+  ui_model::handle(state, Input::Left);
+  CHECK(state.view == View::Summary);
+
+  // Changing the LED mode away from GO IAQS leaves the Score view.
+  ui_model::handle(state, Input::Right);
+  REQUIRE(state.view == View::Score);
+  ui_model::handle(state, Input::Middle);
+  state.group = ui_model::Group::Display;
+  while (ui_model::item_at(state.group, state.item) != ui_model::Item::LedMode) {
+    ui_model::handle(state, Input::Right);
+  }
+  ui_model::handle(state, Input::Middle);
+  CHECK(state.settings.led_mode == LedMode::Off);
+  CHECK(state.view == View::Summary);
+}
+
+TEST_CASE("GO IAQS scores come from the valid readings", "[oneopenair][ui_model]") {
+  Measures m{};
+  ui_model::GoIaqs iaqs = ui_model::goiaqs(m);
+  CHECK(iaqs.score == air_quality::INVALID_GOIAQS);
+  m.co2 = CO2Data{1100};
+  m.pm_a.pm_25 = 5.0f;
+  iaqs = ui_model::goiaqs(m);
+  CHECK(iaqs.co2 == 6);
+  CHECK(iaqs.pm25 == 9);
+  CHECK(iaqs.score == 6);
+  CHECK(std::string(ui_model::level_name(air_quality::goiaqs_to_category(6))) == "Moderate");
+}
+
+TEST_CASE("The GO IAQS score takes the Summary column of the better reading",
+          "[oneopenair][ui_model]") {
+  using ui_model::GoIaqs;
+  constexpr int NONE = air_quality::INVALID_GOIAQS;
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{NONE, NONE, NONE}, ui_model::SLOT_CO2) ==
+        ui_model::SLOT_NONE);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{9, 6, 6}, ui_model::SLOT_NONE) == ui_model::SLOT_PM25);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{5, 8, 5}, ui_model::SLOT_NONE) == ui_model::SLOT_CO2);
+  // A missing reading counts as best: the score takes its column.
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{NONE, 8, 8}, ui_model::SLOT_NONE) ==
+        ui_model::SLOT_PM25);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{8, NONE, 8}, ui_model::SLOT_NONE) ==
+        ui_model::SLOT_CO2);
+  // A tie keeps the previous column, else PM2.5.
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{7, 7, 6}, ui_model::SLOT_CO2) == ui_model::SLOT_CO2);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{7, 7, 6}, ui_model::SLOT_NONE) == ui_model::SLOT_PM25);
+}
+
+TEST_CASE("Display: Layout asks first and switches only on Yes", "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Middle); // Display
+  while (ui_model::item_at(state.group, state.item) != Item::Layout) {
+    ui_model::handle(state, Input::Right);
+  }
+  CHECK(std::string(ui_model::item_value(Item::Layout, state.settings)) == "Full");
+
+  ui_model::Result result = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == ui_model::Page::Confirm);
+  CHECK(state.confirm_item == Item::Layout);
+  CHECK_FALSE(state.confirm_yes);
+  CHECK(result.redraw == Redraw::Fast);
+  CHECK(std::string(ui_model::confirm_question(Item::Layout, state.settings)) ==
+        "Switch to Simple layout?");
+  CHECK(std::string(ui_model::confirm_detail(Item::Layout, state.settings)) ==
+        "Less text, larger figures.");
+
+  // No keeps the layout.
+  result = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == ui_model::Page::Settings);
+  CHECK_FALSE(result.settings_changed);
+  CHECK(state.settings.display_layout == DisplayLayout::Full);
+
+  // Yes switches it and asks for a fast refresh.
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  result = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == ui_model::Page::Settings);
+  CHECK(result.settings_changed);
+  CHECK_FALSE(result.reset_settings);
+  CHECK(result.redraw == Redraw::Fast);
+  CHECK(state.settings.display_layout == DisplayLayout::Simple);
+  CHECK(std::string(ui_model::item_value(Item::Layout, state.settings)) == "Simple");
+  CHECK(std::string(ui_model::confirm_question(Item::Layout, state.settings)) ==
+        "Switch to Full layout?");
 }
