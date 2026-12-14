@@ -67,6 +67,10 @@ public:
   // Returns false if unsupported or if the operation failed.
   virtual bool calibrate(uint8_t channel_mask) { return false; }
 
+  // Lights the pad LEDs, linked to their pads, or holds them dark.
+  // Returns false when unsupported or when the command fails.
+  virtual bool set_pad_leds_lit(bool lit) { return false; }
+
   // Clears the hardware interrupt line after a touch event has been processed.
   // Driver-specific implementations (e.g. CAP1203) override this method.
   // Default: no-op, returns true.

@@ -64,6 +64,17 @@ bool CAP1133::enable_pad_leds() {
          _write_reg(REG_SENSOR_INPUT_LED_LINKING, TouchChannel::ALL);
 }
 
+bool CAP1133::set_pad_leds_lit(bool lit) {
+  // With non-inverted polarity an actuated, unlinked LED is off for the full
+  // duty cycle.
+  if (lit) {
+    return _write_reg(REG_SENSOR_INPUT_LED_LINKING, TouchChannel::ALL) &&
+           _write_reg(REG_LED_OUTPUT_CONTROL, 0x00);
+  }
+  return _write_reg(REG_LED_OUTPUT_CONTROL, TouchChannel::ALL) &&
+         _write_reg(REG_SENSOR_INPUT_LED_LINKING, 0x00);
+}
+
 bool CAP1133::read(TouchData &out) {
   out = {};
   uint8_t touched = 0;

@@ -68,10 +68,14 @@ Read and process the latched state in task context, then call
 | Calibration | Recalibrates all pads during initialization | `calibrate(mask)` triggers recalibration |
 | Sleep control | `set_sleep()` returns `false` | `set_sleep()` sets and verifies the power mode |
 | Pad LED feedback | `enable_pad_leds()` | No LED outputs |
+| Pad LEDs lit or dark | `set_pad_leds_lit()` | `set_pad_leds_lit()` returns `false` |
 
 After a successful CAP1133 initialization, call `enable_pad_leds()` to link
 each LED to its corresponding pad. The controller drives each LED on at rest
 and off while touched. Check the return value to detect an LED setup failure.
+`set_pad_leds_lit(false)` unlinks the LEDs and drives them off;
+`set_pad_leds_lit(true)` links them to their pads again. Call it from the task
+that reads the sensor.
 
 ## Usage
 

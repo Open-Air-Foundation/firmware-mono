@@ -33,6 +33,8 @@ public:
 
   // After init(), link each LED to its pad: lit at rest and dark while touched.
   bool enable_pad_leds();
+  // Dark: the LEDs are unlinked and driven off. Lit: linked to their pads again.
+  bool set_pad_leds_lit(bool lit) override;
 
 private:
   bool _read_reg(uint8_t reg, uint8_t &out);
@@ -58,6 +60,7 @@ private:
   static constexpr uint8_t REG_CONFIGURATION_2 = 0x44;
   static constexpr uint8_t REG_SENSOR_INPUT_LED_LINKING = 0x72;
   static constexpr uint8_t REG_LED_POLARITY = 0x73;
+  static constexpr uint8_t REG_LED_OUTPUT_CONTROL = 0x74;
   static constexpr uint8_t REG_LED_BEHAVIOR = 0x81;
   static constexpr uint8_t REG_LED_DIRECT_DUTY = 0x93;
   static constexpr uint8_t REG_PRODUCT_ID = 0xFD;
