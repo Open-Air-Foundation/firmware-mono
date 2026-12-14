@@ -133,6 +133,9 @@ The `air_quality` namespace provides pure, hardware-independent helpers:
 | `us_aqi_to_category(int)` | Negative values are invalid; values above 500 remain hazardous |
 | `co2_to_category(int)` | Uses `CO2Data::is_valid()`; categories are independent of the US AQI scale |
 | `category_to_rgb(category)` | Unscaled 8-bit `Rgb` channels; invalid/unknown categories return black |
+| `pm25_to_goiaqs(float)`, `co2_to_goiaqs(int)` | GO IAQS sub-score from 10 (best) to 0; invalid input returns `INVALID_GOIAQS` |
+| `goiaqs_score(subs, count)` | Worst present sub-score, one lower when two or more are equal and 1..7; none present returns `INVALID_GOIAQS` |
+| `goiaqs_to_category(int)`, `goiaqs_letter(category)` | Good (A, 10..8), Moderate (B, 7..4), Unhealthy (Z, 3..0); other scores are invalid. `category_to_rgb()` also takes a GO IAQS category |
 
 Brightness and indicator source selection belong to the product. For Go's
 presentation, see the [LED service](../../products/go/docs/led_service.md).

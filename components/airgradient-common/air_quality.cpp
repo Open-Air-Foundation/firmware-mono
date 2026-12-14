@@ -21,12 +21,48 @@ constexpr Rgb ORANGE = {255, 128, 0};
 constexpr Rgb RED = {255, 0, 0};
 constexpr Rgb PURPLE = {128, 0, 128};
 constexpr Rgb BROWN = {139, 69, 19};
+constexpr Rgb GOIAQS_BLUE = {100, 142, 255};
 
 constexpr int CO2_EXCELLENT_MAX_PPM = 800;
 constexpr int CO2_ACCEPTABLE_MAX_PPM = 1000;
 constexpr int CO2_NOT_IDEAL_MAX_PPM = 1500;
 constexpr int CO2_TO_BE_AVOIDED_MAX_PPM = 2000;
 constexpr int CO2_UNHEALTHY_MAX_PPM = 3000;
+
+// One GO IAQS band: a concentration range and the index range it maps onto.
+struct GoIaqsBand {
+  float c_low;
+  float c_high;
+  int i_low;
+  int i_high;
+};
+constexpr int GOIAQS_BANDS = 3;
+constexpr GoIaqsBand GOIAQS_PM25_BANDS[GOIAQS_BANDS] = {
+    {0, 10, 0, 2}, {11, 25, 3, 6}, {26, 100, 7, 10}};
+constexpr GoIaqsBand GOIAQS_CO2_BANDS[GOIAQS_BANDS] = {
+    {450, 800, 0, 2}, {801, 1400, 3, 6}, {1401, 5000, 7, 10}};
+constexpr int GOIAQS_BEST = 10;
+constexpr int GOIAQS_WORST = 0;
+constexpr int GOIAQS_GOOD_MIN = 8;
+constexpr int GOIAQS_MODERATE_MIN = 4;
+constexpr int GOIAQS_EQUAL_PENALTY_MAX = 7;
+
+int goiaqs_sub_score(const GoIaqsBand (&bands)[GOIAQS_BANDS], float value) {
+  float c = std::round(value);
+  if (c <= bands[0].c_low) {
+    return GOIAQS_BEST;
+  }
+  for (const GoIaqsBand &band : bands) {
+    if (c <= band.c_high) {
+      c = c < band.c_low ? band.c_low : c;
+      const float index = static_cast<float>(band.i_high - band.i_low) * (c - band.c_low) /
+                              (band.c_high - band.c_low) +
+                          static_cast<float>(band.i_low);
+      return GOIAQS_BEST - static_cast<int>(std::lround(index));
+    }
+  }
+  return GOIAQS_WORST;
+}
 
 } // namespace
 
@@ -139,6 +175,82 @@ Rgb category_to_rgb(Co2Category category) {
     return BROWN;
   case Co2Category::Invalid:
     return {};
+  }
+  return {};
+}
+
+int pm25_to_goiaqs(float pm25_ugm3) {
+  if (std::isnan(pm25_ugm3) || pm25_ugm3 < 0.0f) {
+    return INVALID_GOIAQS;
+  }
+  return goiaqs_sub_score(GOIAQS_PM25_BANDS, pm25_ugm3);
+}
+
+int co2_to_goiaqs(int ppm) {
+  if (!CO2Data{ppm}.is_valid()) {
+    return INVALID_GOIAQS;
+  }
+  return goiaqs_sub_score(GOIAQS_CO2_BANDS, static_cast<float>(ppm));
+}
+
+int goiaqs_score(const int *sub_scores, size_t count) {
+  int worst = INVALID_GOIAQS;
+  size_t present = 0;
+  bool all_equal = true;
+  for (size_t i = 0; i < count; ++i) {
+    const int sub = sub_scores[i];
+    if (sub == INVALID_GOIAQS) {
+      continue;
+    }
+    if (present > 0 && sub != worst) {
+      all_equal = false;
+    }
+    worst = present == 0 || sub < worst ? sub : worst;
+    ++present;
+  }
+  if (present >= 2 && all_equal && worst <= GOIAQS_EQUAL_PENALTY_MAX && worst > GOIAQS_WORST) {
+    return worst - 1;
+  }
+  return worst;
+}
+
+GoIaqsCategory goiaqs_to_category(int score) {
+  if (score < GOIAQS_WORST || score > GOIAQS_BEST) {
+    return GoIaqsCategory::Invalid;
+  }
+  if (score >= GOIAQS_GOOD_MIN) {
+    return GoIaqsCategory::Good;
+  }
+  if (score >= GOIAQS_MODERATE_MIN) {
+    return GoIaqsCategory::Moderate;
+  }
+  return GoIaqsCategory::Unhealthy;
+}
+
+char goiaqs_letter(GoIaqsCategory category) {
+  switch (category) {
+  case GoIaqsCategory::Good:
+    return 'A';
+  case GoIaqsCategory::Moderate:
+    return 'B';
+  case GoIaqsCategory::Unhealthy:
+    return 'Z';
+  case GoIaqsCategory::Invalid:
+    break;
+  }
+  return '\0';
+}
+
+Rgb category_to_rgb(GoIaqsCategory category) {
+  switch (category) {
+  case GoIaqsCategory::Good:
+    return GOIAQS_BLUE;
+  case GoIaqsCategory::Moderate:
+    return ORANGE;
+  case GoIaqsCategory::Unhealthy:
+    return RED;
+  case GoIaqsCategory::Invalid:
+    break;
   }
   return {};
 }
