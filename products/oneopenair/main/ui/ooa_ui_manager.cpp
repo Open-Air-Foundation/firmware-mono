@@ -73,6 +73,26 @@ const char *level_name(ui_model::View view, const Measures &readings) {
 
 float to_fahrenheit(float celsius) { return celsius * 9.0f / 5.0f + 32.0f; }
 
+SystemData make_system(const DeviceInfo &device, const Measures &raw_readings, uint64_t now_ms) {
+  SystemData system{device, static_cast<uint32_t>(now_ms / MS_PER_MINUTE)};
+  ui_model::sensor_status(system.sensors, sizeof(system.sensors), raw_readings);
+  return system;
+}
+
+TouchTestData make_touch_test(const ui_model::State &state) {
+  TouchTestData touch_test;
+  for (int pad = 0; pad < TouchTestData::PADS; ++pad) {
+    touch_test.counts[pad] = state.touch_counts[pad];
+  }
+  return touch_test;
+}
+
+ConfirmData make_confirm(const ui_model::State &state) {
+  return {ui_model::group_name(state.group), ui_model::item_name(state.confirm_item),
+          ui_model::confirm_question(state.confirm_item),
+          ui_model::confirm_detail(state.confirm_item), state.confirm_yes};
+}
+
 SettingsCarousel make_carousel(const ui_model::State &state) {
   SettingsCarousel carousel;
   carousel.position = static_cast<uint8_t>(state.item);
@@ -116,6 +136,10 @@ void UIManager::add_to_trends(Metric metric, float value) {
     trend.add(value);
   }
 }
+
+void UIManager::set_settings(const SettingsData &settings) { _state.settings = settings; }
+
+const SettingsData &UIManager::settings() const { return _state.settings; }
 
 void UIManager::set_device_info(const DeviceInfo &device) { _device = device; }
 
@@ -255,8 +279,8 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   } else {
     values.readings = raw_readings;
   }
-  values.fahrenheit = settings.temperature_unit == TemperatureUnit::Fahrenheit;
-  values.us_aqi = settings.pm_standard == PmStandard::UsAqi;
+  values.style.fahrenheit = settings.temperature_unit == TemperatureUnit::Fahrenheit;
+  values.style.us_aqi = settings.pm_standard == PmStandard::UsAqi;
   if (_state.page == ui_model::Page::Settings) {
     values.screen = Screen::Settings;
   } else if (_state.page == ui_model::Page::TouchTest) {
@@ -283,28 +307,17 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   case Screen::RhTrend:
     values.data = TrendData{make_plot(Metric::Rh, span)};
     break;
-  case Screen::System: {
-    SystemData system{_device, static_cast<uint32_t>(now_ms / MS_PER_MINUTE)};
-    ui_model::sensor_status(system.sensors, sizeof(system.sensors), raw_readings);
-    values.data = system;
+  case Screen::System:
+    values.data = make_system(_device, raw_readings, now_ms);
     break;
-  }
   case Screen::Settings:
     values.data = make_carousel(_state);
     break;
-  case Screen::TouchTest: {
-    TouchTestData touch_test;
-    for (int pad = 0; pad < TouchTestData::PADS; ++pad) {
-      touch_test.counts[pad] = _state.touch_counts[pad];
-    }
-    values.data = touch_test;
+  case Screen::TouchTest:
+    values.data = make_touch_test(_state);
     break;
-  }
   case Screen::Confirm:
-    values.data =
-        ConfirmData{ui_model::group_name(_state.group), ui_model::item_name(_state.confirm_item),
-                    ui_model::confirm_question(_state.confirm_item),
-                    ui_model::confirm_detail(_state.confirm_item), _state.confirm_yes};
+    values.data = make_confirm(_state);
     break;
   case Screen::Summary:
     break;

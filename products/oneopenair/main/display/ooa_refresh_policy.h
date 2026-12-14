@@ -51,8 +51,8 @@ public:
   void reset_pending();
 
   // Sets how often interval updates are drawn, from the next one on.
-  void set_interval_ms(uint32_t interval_ms) { _interval_ms = interval_ms; }
-  uint32_t interval_ms() const { return _interval_ms; }
+  void set_interval_ms(uint32_t interval_ms);
+  uint32_t interval_ms() const;
 
 private:
   uint32_t _interval_ms = DEFAULT_INTERVAL_MS;

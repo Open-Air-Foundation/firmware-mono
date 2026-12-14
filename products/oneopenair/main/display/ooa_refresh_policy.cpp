@@ -56,6 +56,10 @@ void RefreshPolicy::finished(Refresh used, bool ok, uint64_t now_ms) {
   }
 }
 
+void RefreshPolicy::set_interval_ms(uint32_t interval_ms) { _interval_ms = interval_ms; }
+
+uint32_t RefreshPolicy::interval_ms() const { return _interval_ms; }
+
 void RefreshPolicy::reset_pending() {
   _pending = false;
   _pending_refresh = Refresh::Partial;

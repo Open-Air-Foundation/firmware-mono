@@ -29,8 +29,8 @@ public:
   // A copy of the active settings: the Settings page edits it, and snapshots
   // take their units, plot span and corrections from it. The owner refreshes it
   // before each update and touch, and after it accepts or rejects a change.
-  void set_settings(const SettingsData &settings) { _state.settings = settings; }
-  const SettingsData &settings() const { return _state.settings; }
+  void set_settings(const SettingsData &settings);
+  const SettingsData &settings() const;
 
   // Shown on the System view.
   void set_device_info(const DeviceInfo &device);

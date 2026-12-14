@@ -408,7 +408,7 @@ TEST_CASE("Temperature trends follow the temperature unit", "[oneopenair][ui_man
   settings.temperature_unit = TemperatureUnit::Fahrenheit;
   ui.set_settings(settings);
   const DisplayValues values = ui.build_update({}, UIManager::bucket_ms(0)).values;
-  CHECK(values.fahrenheit);
+  CHECK(values.style.fahrenheit);
   REQUIRE(std::get<TrendData>(values.data).plot.count == 1);
   CHECK(std::get<TrendData>(values.data).plot.points[0] == 680);
   CHECK(std::get<TrendData>(values.data).plot.axis_step == 2);
@@ -426,7 +426,7 @@ TEST_CASE("PM2.5 trends follow the PM2.5 unit", "[oneopenair][ui_manager]") {
   settings.pm_standard = PmStandard::UsAqi;
   ui.set_settings(settings);
   const DisplayValues values = ui.build_update({}, UIManager::bucket_ms(0)).values;
-  CHECK(values.us_aqi);
+  CHECK(values.style.us_aqi);
   REQUIRE(std::get<TrendData>(values.data).plot.count == 1);
   CHECK(std::get<TrendData>(values.data).plot.points[0] == air_quality::pm25_to_us_aqi(35.0f));
   CHECK(std::get<TrendData>(values.data).plot.axis_step == 10);

@@ -89,13 +89,24 @@ Result handle_home(State &state, Input input) {
   return {};
 }
 
+// Touch test counter of a pad: left, middle, right.
+int touch_test_pad(Input input) {
+  switch (input) {
+  case Input::Left:
+    return 0;
+  case Input::Middle:
+    return 1;
+  default:
+    return 2;
+  }
+}
+
 Result handle_touch_test(State &state, Input input) {
   if (input == Input::Hold) {
     state.page = Page::Settings;
     return {Redraw::Fast};
   }
-  const int pad = input == Input::Left ? 0 : input == Input::Middle ? 1 : 2;
-  ++state.touch_counts[pad];
+  ++state.touch_counts[touch_test_pad(input)];
   return {Redraw::Partial};
 }
 

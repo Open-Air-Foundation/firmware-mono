@@ -121,9 +121,12 @@ void Orchestrator::handle_touch(const TouchEvent &touch) {
   _ui_manager.set_settings(_settings.data());
   const ui_model::Result result = _ui_manager.handle_touch(touch);
   if (result.settings_changed || result.reset_settings) {
-    const SettingsUpdateResult saved =
-        result.reset_settings ? _settings.reset()
-                              : _settings.update(SettingsSource::Local, _ui_manager.settings());
+    SettingsUpdateResult saved;
+    if (result.reset_settings) {
+      saved = _settings.reset();
+    } else {
+      saved = _settings.update(SettingsSource::Local, _ui_manager.settings());
+    }
     if (saved == SettingsUpdateResult::Applied) {
       apply_settings();
     } else if (saved != SettingsUpdateResult::Unchanged) {

@@ -67,7 +67,10 @@ void format_temperature(char *out, size_t size, const TempHumData &reading, bool
     std::snprintf(out, size, "-");
     return;
   }
-  const float value = fahrenheit ? reading.temperature * 9.0f / 5.0f + 32.0f : reading.temperature;
+  float value = reading.temperature;
+  if (fahrenheit) {
+    value = value * 9.0f / 5.0f + 32.0f;
+  }
   std::snprintf(out, size, "%.1f", static_cast<double>(value));
 }
 
@@ -187,10 +190,10 @@ void trend_current(char *out, size_t size, const DisplayValues &values) {
   const Measures &m = values.readings;
   switch (values.screen) {
   case Screen::Pm25Trend:
-    format_pm25(out, size, m.pm_a, values.us_aqi);
+    format_pm25(out, size, m.pm_a, values.style.us_aqi);
     return;
   case Screen::TempTrend:
-    format_temperature(out, size, m.temp_hum_a, values.fahrenheit);
+    format_temperature(out, size, m.temp_hum_a, values.style.fahrenheit);
     return;
   case Screen::RhTrend:
     format_int(out, size, m.temp_hum_a.is_hum_valid(), m.temp_hum_a.humidity);
@@ -230,7 +233,8 @@ void format_plot_value(char *out, size_t size, const Plot &plot, float value) {
 // their words, then they are left out.
 void trend_header(u8g2_t &r, int base, const DisplayValues &values, bool have_data, float lo,
                   float hi) {
-  const TrendLabels labels = trend_labels(values.screen, values.fahrenheit, values.us_aqi);
+  const TrendLabels labels =
+      trend_labels(values.screen, values.style.fahrenheit, values.style.us_aqi);
   char current[16];
   trend_current(current, sizeof(current), values);
   const int w = width(r);
@@ -333,14 +337,14 @@ void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values) {
   char co2[16];
   char pm25[16];
   format_int(co2, sizeof(co2), m.co2.is_valid(), static_cast<float>(m.co2.co2));
-  format_pm25(pm25, sizeof(pm25), m.pm_a, values.us_aqi);
+  format_pm25(pm25, sizeof(pm25), m.pm_a, values.style.us_aqi);
   const int w = width(renderer);
   const int half = (w - 2) / 2;
   figure_column(renderer, 0, HOME_TOP, half, "CO2", "ppm", co2);
-  figure_column(renderer, half + 2, HOME_TOP, w - half - 2, "PM2.5", pm25_unit(values.us_aqi),
+  figure_column(renderer, half + 2, HOME_TOP, w - half - 2, "PM2.5", pm25_unit(values.style.us_aqi),
                 pm25);
   u8g2_DrawBox(&renderer, half, HOME_TOP + COLUMN_HEADER_H, 2, FIGURES_H - COLUMN_HEADER_H);
-  reading_strip(renderer, HOME_TOP + FIGURES_H + 1, m, values.fahrenheit);
+  reading_strip(renderer, HOME_TOP + FIGURES_H + 1, m, values.style.fahrenheit);
 }
 
 void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
@@ -351,13 +355,13 @@ void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
   const Measures &m = values.readings;
   const bool co2 = values.screen == Screen::Co2Glance;
   const char *label = co2 ? "CO2" : "PM2.5";
-  const char *unit = co2 ? "ppm" : pm25_unit(values.us_aqi);
+  const char *unit = co2 ? "ppm" : pm25_unit(values.style.us_aqi);
   const bool valid = co2 ? m.co2.is_valid() : m.pm_a.is_pm_25_valid();
   char value[16];
   if (co2) {
     format_int(value, sizeof(value), m.co2.is_valid(), static_cast<float>(m.co2.co2));
   } else {
-    format_pm25(value, sizeof(value), m.pm_a, values.us_aqi);
+    format_pm25(value, sizeof(value), m.pm_a, values.style.us_aqi);
   }
 
   u8g2_SetFont(&renderer, u8g2_font_logisoso24_tr);
