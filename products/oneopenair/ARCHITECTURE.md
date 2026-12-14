@@ -15,10 +15,10 @@ and the orchestrator coordinates how services respond.
 | [Settings](docs/settings.md) | Active settings and defaults | Restores and logs settings at boot, checks write ownership, and persists accepted changes through the board’s store. |
 | [SensorProducer](main/sensor/ooa_sensor_producer.cpp) | Sampling task, command queue, per-sensor timers, averaging windows, and optional gas sampler | Applies startup sensor settings, handles queued runtime requests through the sensor interfaces, and publishes averaged measurements. [Sensor acquisition and commands](docs/sensor_producer.md) |
 | [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states and press times | Reads the CAP1133 and publishes each pad's press, short press on release, and long press once held 1 s. [Touch](docs/touch.md) |
-| [Orchestrator](docs/orchestrator.md) | Latest raw readings and UI manager | Passes startup sensor configuration, dispatches events, logs readings and touch actions, passes touch actions and the active settings to the UI manager, saves and applies settings changed on the device, submits display updates, requests LED indications, and services the watchdog. |
+| [Orchestrator](docs/orchestrator.md) | Latest raw readings and UI manager | Passes startup sensor configuration, dispatches events, logs readings and touch actions, passes touch actions and the active settings to the UI manager, saves and applies settings changed on the device, submits display updates, passes the LED bar of the saved LED mode to the LED service, and services the watchdog. |
 | [UIManager](main/ui/ooa_ui_manager.cpp) | UI state: current page and Home view, Settings group and item, Touch test counts and Confirm choice, a copy of the active settings, raw trend history per plot span and device details | Turns touch actions into UI inputs, applies them to the UI state, records raw published averages in the trends, and builds the display update of the current view or the Settings page (its values and refresh request) on the orchestrator task, deriving corrected readings and trend points on demand from the settings. [Display and UI](docs/display.md) |
 | [DisplayService](main/display/ooa_display_service.cpp) | Display task, pending snapshot, u8g2 renderer, framebuffer and refresh policy | Calls the selected screen’s drawing function, drives the borrowed panel with the refresh `RefreshPolicy` chooses, and applies frontlight brightness. [Display and UI](docs/display.md) |
-| [LedService](main/led/ooa_led_service.cpp) | RGB bar task and indication handling | Translates an indication into a color and writes it through the borrowed LED bar driver. [RGB bar](docs/led.md) |
+| [LedService](main/led/ooa_led_service.cpp) | RGB bar task, pending frame and the frame on the bar | Scales each air quality frame to the LED brightness and writes it, or an indication color, through the borrowed LED bar driver. [RGB bar](docs/led.md) |
 
 ## Boot and Lifecycle
 
@@ -55,7 +55,7 @@ flowchart LR
     Main -->|Raw readings, settings, and touch actions| UI[UIManager]
     UI -->|DisplayUpdate| Main
     Main -->|Submit snapshot| Display[Display worker]
-    Main -->|Show indication| LED[RGB bar worker]
+    Main -->|Show LED frame| LED[RGB bar worker]
 ```
 
 Each sensor event carries one sensor’s averaged fields by value.

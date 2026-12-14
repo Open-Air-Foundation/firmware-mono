@@ -23,6 +23,7 @@ add_executable(oneopenair_orchestrator_tests
     ooa_display_service.tests.cpp
     ooa_refresh_policy.tests.cpp
     ooa_led_service.tests.cpp
+    ooa_led_levels.tests.cpp
     ooa_orchestrator.tests.cpp
     ooa_sensor_producer.tests.cpp
     ooa_touch_service.tests.cpp
@@ -30,6 +31,7 @@ add_executable(oneopenair_orchestrator_tests
     ooa_ui_model.tests.cpp
     ooa_trend.tests.cpp
     ../main/led/ooa_led_service.cpp
+    ../main/led/ooa_led_levels.cpp
     ../main/ui/ooa_ui_manager.cpp
     ../main/ui/ooa_ui_model.cpp
     ../main/ui/ooa_trend.cpp

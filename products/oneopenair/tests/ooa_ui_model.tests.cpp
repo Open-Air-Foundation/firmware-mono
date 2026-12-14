@@ -85,7 +85,7 @@ TEST_CASE("Settings: groups open at Back and Back returns to the group's item",
   CHECK(state.group == Group::Display);
   CHECK(ui_model::item_at(state.group, state.item) == Item::Back);
   CHECK(std::string(ui_model::group_name(state.group)) == "Display");
-  CHECK(ui_model::item_count(Group::Display) == 6);
+  CHECK(ui_model::item_count(Group::Display) == 8);
 
   ui_model::handle(state, Input::Middle);
   CHECK(state.group == Group::Main);
@@ -256,4 +256,35 @@ TEST_CASE("Air quality categories have display names", "[oneopenair][ui_model]")
         "Unhealthy (sensitive)");
   CHECK(std::string(ui_model::level_name(UsAqiCategory::Hazardous)) == "Hazardous");
   CHECK(std::string(ui_model::level_name(UsAqiCategory::Invalid)).empty());
+}
+
+TEST_CASE("Settings: LED bar and LED brightness step through their choices",
+          "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  state.page = Page::Settings;
+  state.group = ui_model::Group::Display;
+  auto step = [&](Item item) {
+    while (ui_model::item_at(state.group, state.item) != item) {
+      ui_model::handle(state, Input::Right);
+    }
+    const ui_model::Result r = ui_model::handle(state, Input::Middle);
+    CHECK(r.settings_changed);
+    return std::string(ui_model::item_value(item, state.settings));
+  };
+  CHECK(std::string(ui_model::item_value(Item::LedMode, state.settings)) == "CO2");
+  CHECK(step(Item::LedMode) == "PM2.5");
+  CHECK(state.settings.led_mode == LedMode::Pm);
+  CHECK(step(Item::LedMode) == "GO IAQS");
+  CHECK(step(Item::LedMode) == "Off");
+  CHECK(step(Item::LedMode) == "CO2");
+
+  CHECK(std::string(ui_model::item_value(Item::LedBrightness, state.settings)) == "Max");
+  CHECK(step(Item::LedBrightness) == "Low");
+  CHECK(state.settings.led_bar_brightness == 20);
+  CHECK(step(Item::LedBrightness) == "Med");
+  CHECK(step(Item::LedBrightness) == "High");
+  state.settings.led_bar_brightness = 40;
+  CHECK(std::string(ui_model::item_value(Item::LedBrightness, state.settings)) == "Custom");
+  CHECK(step(Item::LedBrightness) == "Med");
 }

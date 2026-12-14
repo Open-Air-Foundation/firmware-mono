@@ -20,10 +20,16 @@ constexpr std::array<const char *, FRONTLIGHT_LEVELS.size()> FRONTLIGHT_NAMES{"O
 constexpr std::array<const char *, DISPLAY_REFRESH_SECONDS.size()> REFRESH_NAMES{"5 s", "15 s",
                                                                                  "30 s", "60 s"};
 constexpr std::array<const char *, PLOT_SPAN_MINUTES.size()> PLOT_SPAN_NAMES{"1 h", "24 h", "7 d"};
+constexpr std::array<const char *, LED_BAR_LEVELS.size()> LED_BAR_LEVEL_NAMES{"Low", "Med", "High",
+                                                                              "Max"};
+// LED modes in the order the LED bar item steps through them.
+constexpr std::array<LedMode, 4> LED_MODE_ORDER{LedMode::Off, LedMode::Co2, LedMode::Pm,
+                                                LedMode::Iaqs};
 
 constexpr std::array<Item, 3> MAIN_ITEMS{Item::Exit, Item::Display, Item::Maintenance};
-constexpr std::array<Item, 6> DISPLAY_ITEMS{Item::Back,   Item::Frontlight, Item::TempUnit,
-                                            Item::PmUnit, Item::Refresh,    Item::PlotSpan};
+constexpr std::array<Item, 8> DISPLAY_ITEMS{Item::Back,          Item::Frontlight, Item::LedMode,
+                                            Item::LedBrightness, Item::TempUnit,   Item::PmUnit,
+                                            Item::Refresh,       Item::PlotSpan};
 constexpr std::array<Item, 3> MAINTENANCE_ITEMS{Item::Back, Item::TouchTest, Item::ResetSettings};
 
 template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
@@ -33,6 +39,29 @@ template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
     }
   }
   return 0;
+}
+
+LedMode next_led_mode(LedMode mode) {
+  for (size_t i = 0; i < LED_MODE_ORDER.size(); ++i) {
+    if (LED_MODE_ORDER[i] == mode) {
+      return LED_MODE_ORDER[(i + 1) % LED_MODE_ORDER.size()];
+    }
+  }
+  return LED_MODE_ORDER[0];
+}
+
+const char *led_mode_name(LedMode mode) {
+  switch (mode) {
+  case LedMode::Co2:
+    return "CO2";
+  case LedMode::Pm:
+    return "PM2.5";
+  case LedMode::Iaqs:
+    return "GO IAQS";
+  case LedMode::Off:
+    break;
+  }
+  return "Off";
 }
 
 View step_view(View view, int offset) {
@@ -173,6 +202,12 @@ Result handle_settings(State &state, Input input) {
   case Item::Frontlight:
     s.display_brightness = next_choice(s.display_brightness, FRONTLIGHT_LEVELS);
     break;
+  case Item::LedMode:
+    s.led_mode = next_led_mode(s.led_mode);
+    break;
+  case Item::LedBrightness:
+    s.led_bar_brightness = next_choice(s.led_bar_brightness, LED_BAR_LEVELS);
+    break;
   case Item::TempUnit:
     s.temperature_unit = s.temperature_unit == TemperatureUnit::Celsius
                              ? TemperatureUnit::Fahrenheit
@@ -284,6 +319,10 @@ const char *item_name(Item item) {
   switch (item) {
   case Item::Frontlight:
     return "Frontlight";
+  case Item::LedMode:
+    return "LED bar";
+  case Item::LedBrightness:
+    return "LED brightness";
   case Item::TempUnit:
     return "Temperature";
   case Item::PmUnit:
@@ -312,6 +351,10 @@ const char *item_value(Item item, const SettingsData &settings) {
   switch (item) {
   case Item::Frontlight:
     return choice_name(settings.display_brightness, FRONTLIGHT_LEVELS, FRONTLIGHT_NAMES, "Custom");
+  case Item::LedMode:
+    return led_mode_name(settings.led_mode);
+  case Item::LedBrightness:
+    return choice_name(settings.led_bar_brightness, LED_BAR_LEVELS, LED_BAR_LEVEL_NAMES, "Custom");
   case Item::TempUnit:
     return settings.temperature_unit == TemperatureUnit::Fahrenheit ? "\xc2\xb0"
                                                                       "F"

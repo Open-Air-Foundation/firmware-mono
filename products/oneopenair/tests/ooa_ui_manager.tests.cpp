@@ -318,12 +318,12 @@ TEST_CASE("The Settings snapshot carries the carousel", "[oneopenair][ui_manager
   const DisplayValues &values = update.values;
   CHECK(values.screen == Screen::Settings);
   CHECK(std::get<SettingsCarousel>(values.data).position == 1);
-  CHECK(std::get<SettingsCarousel>(values.data).count == 6);
+  CHECK(std::get<SettingsCarousel>(values.data).count == 8);
   CHECK(std::string(std::get<SettingsCarousel>(values.data).group) == "Display");
   CHECK(std::string(std::get<SettingsCarousel>(values.data).names[0]) == "Settings");
   CHECK(std::string(std::get<SettingsCarousel>(values.data).names[1]) == "Frontlight");
   CHECK(std::string(std::get<SettingsCarousel>(values.data).values[1]) == "High");
-  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[2]) == "Temperature");
+  CHECK(std::string(std::get<SettingsCarousel>(values.data).names[2]) == "LED bar");
   CHECK(update.refresh.refresh == Refresh::Partial);
   CHECK(update.refresh.immediate);
 }

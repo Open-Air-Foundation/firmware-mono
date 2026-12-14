@@ -50,9 +50,12 @@ private:
   void handle_sensor_data(const SensorData &data);
   void handle_touch(const TouchEvent &touch);
   void update_display(ui_model::Redraw redraw = ui_model::Redraw::None);
-  // Applies the saved settings that drive services: frontlight and refresh
-  // interval.
+  // Applies the saved settings that drive services: frontlight, refresh
+  // interval and the LED bar.
   void apply_settings();
+  // Shows the LED bar of the saved LED mode and brightness for the latest
+  // readings.
+  void update_led();
 
   Measures _raw_readings{};
   UIManager _ui_manager;

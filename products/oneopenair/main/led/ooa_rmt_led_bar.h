@@ -25,6 +25,7 @@ public:
 
   bool init() override;
   bool fill(Rgb color) override;
+  bool show(const Rgb *colors, size_t count) override;
 
 private:
   led_strip_handle_t _strip = nullptr;

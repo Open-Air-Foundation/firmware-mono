@@ -190,6 +190,8 @@ flowchart TD
 | Item | Field | Values | Default |
 |---|---|---|---|
 | Frontlight | `display_brightness` | Off, Low, Med, High (0, 33, 67, 100 %: about 0, 5, 10, 15 % duty) | High |
+| LED bar | `led_mode` | Off, CO₂, PM2.5, GO IAQS ([RGB bar](led.md#levels)) | CO₂ |
+| LED brightness | `led_bar_brightness` | Low, Med, High, Max (20, 50, 75, 100 %) | Max |
 | Temperature | `temperature_unit` | °C, °F | °C |
 | PM2.5 unit | `pm_standard` | µg/m³, US AQI | µg/m³ |
 | Display refresh | `display_refresh_interval` | 5, 15, 30, 60 s | 5 s |
@@ -198,9 +200,9 @@ flowchart TD
 The page edits a copy of the settings in effect. Each change is a local
 update through `Settings`, which checks configuration control and saves it.
 A refused or failed update leaves the page showing the value in effect. A
-frontlight brightness that is not one of the four levels, for example one
-set by the cloud, shows as "Custom"; a middle tap then moves to the next level
-above it. Each plot span keeps its own trend history, so changing the span
+frontlight or LED brightness that is not one of the four levels, for example
+one set by the cloud, shows as "Custom"; a middle tap then moves to the next
+level above it. Each plot span keeps its own trend history, so changing the span
 shows the history already collected for it.
 [Persistent settings](settings.md) · [Choices](../main/ooa_settings.h)
 

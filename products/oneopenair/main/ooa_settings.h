@@ -17,6 +17,8 @@
 // Choices offered on the device Settings page.
 // Percent of the frontlight range; 100 is 15% PWM duty.
 inline constexpr std::array<int, 4> FRONTLIGHT_LEVELS{0, 33, 67, 100};
+// Percent of full LED bar brightness.
+inline constexpr std::array<int, 4> LED_BAR_LEVELS{20, 50, 75, 100};
 inline constexpr std::array<int, 4> DISPLAY_REFRESH_SECONDS{5, 15, 30, 60};
 inline constexpr std::array<int, 3> PLOT_SPAN_MINUTES{60, 24 * 60, 7 * 24 * 60};
 

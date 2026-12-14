@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.cpp" "board/ooa_board.cpp" "led/ooa_rmt_led_bar.cpp" "led/ooa_led_service.cpp"
+    SRCS "main.cpp" "board/ooa_board.cpp" "led/ooa_rmt_led_bar.cpp" "led/ooa_led_service.cpp" "led/ooa_led_levels.cpp"
          "display/ooa_display_service.cpp" "display/ooa_refresh_policy.cpp" "display/ooa_ledc_frontlight.cpp"
          "display/screens/ooa_home_screen.cpp" "display/screens/ooa_settings_screen.cpp" "ui/ooa_ui_manager.cpp" "ui/ooa_ui_model.cpp" "ui/ooa_trend.cpp"
          "sensor/ooa_gas_sampler.cpp" "sensor/ooa_sensor_producer.cpp"

@@ -51,6 +51,8 @@ enum class Item : uint8_t {
   Maintenance,
   Back,
   Frontlight,
+  LedMode,       // what the LED bar shows: Off, CO2, PM2.5 or GO IAQS
+  LedBrightness, // LED bar brightness
   TempUnit,
   PmUnit,
   Refresh,
