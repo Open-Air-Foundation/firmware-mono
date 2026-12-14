@@ -55,8 +55,26 @@ public:
 
   // Turns a touch action into a UI input and applies it to the UI state.
   // Left and right act when pressed; the middle pad's short press is Middle
-  // and its long press Hold.
+  // and its long press Hold. A touch ends an alert first, back on its view.
   ui_model::Result handle_touch(const TouchEvent &touch);
+
+  // Checks the readings for CO2 or PM2.5 turning unhealthy. With
+  // unhealthy_alert set and Home open, starts an alert, or extends the one
+  // running: Home shows Summary and the next updates blink the figures of
+  // those metrics for ALERT_MS, then return to the view that was open.
+  void check_alert(const Measures &raw_readings, uint64_t now_ms);
+
+  // The phase shown on the Calibration page and, while Waiting, when the
+  // request is due.
+  void set_calibration(CalibrationPhase phase, uint64_t due_ms = 0);
+
+  // When the screen next changes without an event: the alert's next blink or
+  // its end, or the next second of the calibration countdown on screen.
+  // UINT64_MAX when nothing is due. Each build_update() moves it on.
+  uint64_t next_tick_ms() const;
+
+  static constexpr uint64_t ALERT_MS = 10 * 1000; // blinking after the last rise
+  static constexpr uint64_t ALERT_BLINK_MS = 600; // time per inverted or normal frame
 
   const ui_model::State &state() const { return _state; }
 
@@ -73,8 +91,15 @@ private:
   void close_buckets(uint64_t now_ms);
   int16_t make_plot_point(Metric metric, int plot_span, int index, float scale) const;
   Plot make_plot(Metric metric, int plot_span) const;
-  // Summary data while the LED bar shows GO IAQS; updates _iaqs_slot.
-  SummaryData make_summary(const Measures &readings);
+  // Summary data: the GO IAQS score while the LED bar shows it (updates
+  // _iaqs_slot) and the figures an alert inverts in this frame.
+  SummaryData make_summary(const Measures &readings, uint64_t now_ms);
+  CalibrationData make_calibration(uint64_t now_ms);
+  // Moves the alert on to now_ms: ends it when due, back on its view. Returns
+  // the refresh its frame needs: Fast for the first, Partial for a blink,
+  // Full for the last, None without an alert.
+  ui_model::Redraw advance_alert(uint64_t now_ms);
+  ui_model::Result apply_touch(const TouchEvent &touch);
   ScoreData make_score(const Measures &readings) const;
 
   ui_model::State _state;
@@ -82,6 +107,20 @@ private:
   Trend _trends[METRIC_COUNT][PLOT_SPANS];
   uint64_t _bucket_end_ms[PLOT_SPANS] = {};
   int _iaqs_slot = ui_model::SLOT_NONE; // Summary column of the GO IAQS score
+
+  // An air quality alert; no metrics when none runs.
+  struct Alert {
+    uint8_t metrics = 0; // ui_model::ALERT_ bits
+    uint64_t start_ms = 0;
+    uint64_t end_ms = 0;
+    uint64_t next_ms = UINT64_MAX; // next blink or the end
+    bool shown = false;            // its first frame was built
+    ui_model::View return_view = ui_model::View::Summary;
+  };
+  ui_model::UnhealthyLevels _unhealthy;
+  Alert _alert;
+  uint64_t _calibration_due_ms = 0;
+  uint64_t _countdown_next_ms = UINT64_MAX; // next second of the countdown on screen
 };
 
 #endif // OOA_UI_MANAGER_H

@@ -21,6 +21,10 @@ inline constexpr std::array<int, 4> FRONTLIGHT_LEVELS{0, 33, 67, 100};
 inline constexpr std::array<int, 4> LED_BAR_LEVELS{20, 50, 75, 100};
 inline constexpr std::array<int, 4> DISPLAY_REFRESH_SECONDS{5, 15, 30, 60};
 inline constexpr std::array<int, 3> PLOT_SPAN_MINUTES{60, 24 * 60, 7 * 24 * 60};
+// Seconds without a touch before the pad LEDs go dark; 0 keeps them lit.
+inline constexpr std::array<int, 4> PAD_LED_TIMEOUT_SECONDS{0, 10, 30, 60};
+// S8 automatic baseline calibration periods in days; 0 is off.
+inline constexpr std::array<int, 6> CO2_ABC_DAYS{1, 8, 30, 90, 180, 0};
 
 struct SettingsData {
   std::string country = "TH";
@@ -34,6 +38,8 @@ struct SettingsData {
   int plot_span = 60;               // Minutes, one of PLOT_SPAN_MINUTES.
   DisplayTheme display_theme = DisplayTheme::Light;
   DisplayLayout display_layout = DisplayLayout::Full;
+  bool unhealthy_alert = true; // Blink CO2 or PM2.5 on Summary when it turns unhealthy.
+  int pad_led_timeout = 0;     // Seconds, one of PAD_LED_TIMEOUT_SECONDS.
 
   int co2_abc_days = 8;          // Zero disables automatic baseline calibration.
   int tvoc_learning_offset = 12; // Hours.

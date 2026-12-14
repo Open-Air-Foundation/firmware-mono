@@ -23,6 +23,15 @@ enum class DisplayTheme { Light = 0, Dark = 1 };   // Dark: white ink on black
 enum class DisplayLayout { Full = 0, Simple = 1 }; // Simple: less text, larger figures
 enum class ConfigurationControl { Cloud = 0, Local = 1, Both = 2 };
 
+// Where a CO2 calibration started on the device stands.
+enum class CalibrationPhase : uint8_t {
+  Waiting,     // counting down to the request
+  Running,     // requested; waiting for the sensor's result
+  Done,        // the sensor confirmed it
+  Failed,      // refused, not confirmed in time or not queued
+  Unsupported, // no sensor that can calibrate
+};
+
 enum class TouchPad : uint8_t { Left, Select, Right };
 
 constexpr const char *touch_pad_name(TouchPad pad) {

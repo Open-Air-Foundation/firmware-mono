@@ -23,6 +23,8 @@ constexpr char KEY_DISPLAY_REFRESH[] = "dri";
 constexpr char KEY_PLOT_SPAN[] = "psp";
 constexpr char KEY_DISPLAY_THEME[] = "dth";
 constexpr char KEY_DISPLAY_LAYOUT[] = "dly";
+constexpr char KEY_UNHEALTHY_ALERT[] = "ual";
+constexpr char KEY_PAD_LED_TIMEOUT[] = "plt";
 constexpr char KEY_ABC_DAYS[] = "cad";
 constexpr char KEY_TVOC_OFFSET[] = "tlo";
 constexpr char KEY_NOX_OFFSET[] = "nlo";
@@ -121,7 +123,8 @@ bool valid_settings(const SettingsData &settings) {
     return false;
   }
   if (!valid_display_theme(static_cast<int>(settings.display_theme)) ||
-      !valid_display_layout(static_cast<int>(settings.display_layout))) {
+      !valid_display_layout(static_cast<int>(settings.display_layout)) ||
+      !is_choice(settings.pad_led_timeout, PAD_LED_TIMEOUT_SECONDS)) {
     return false;
   }
 
@@ -307,6 +310,14 @@ bool save_presentation(ConfigStore &store, const SettingsData &settings,
                          static_cast<int>(settings.display_layout), write_all)) {
     return false;
   }
+  if (!write_bool_setting(store, KEY_UNHEALTHY_ALERT, previous.unhealthy_alert,
+                          settings.unhealthy_alert, write_all)) {
+    return false;
+  }
+  if (!write_int_setting(store, KEY_PAD_LED_TIMEOUT, previous.pad_led_timeout,
+                         settings.pad_led_timeout, write_all)) {
+    return false;
+  }
   return true;
 }
 
@@ -438,12 +449,14 @@ void Settings::print() const {
   AG_LOGI(TAG,
           "country=%s temperature_unit=%d pm_standard=%d display_brightness=%d "
           "display_compensated_values=%d led_mode=%d led_bar_brightness=%d "
-          "display_refresh_interval=%d plot_span=%d display_theme=%d display_layout=%d",
+          "display_refresh_interval=%d plot_span=%d display_theme=%d display_layout=%d "
+          "unhealthy_alert=%d pad_led_timeout=%d",
           _data.country.c_str(), static_cast<int>(_data.temperature_unit),
           static_cast<int>(_data.pm_standard), _data.display_brightness,
           _data.display_compensated_values, static_cast<int>(_data.led_mode),
           _data.led_bar_brightness, _data.display_refresh_interval, _data.plot_span,
-          static_cast<int>(_data.display_theme), static_cast<int>(_data.display_layout));
+          static_cast<int>(_data.display_theme), static_cast<int>(_data.display_layout),
+          _data.unhealthy_alert, _data.pad_led_timeout);
   AG_LOGI(TAG,
           "co2_abc_days=%d tvoc_learning_offset=%d nox_learning_offset=%d "
           "extended_pm_measures=%d",
@@ -517,6 +530,13 @@ ConfigStoreResult Settings::load() {
   if (record_read(status, _store.get_int(KEY_DISPLAY_LAYOUT, value)) &&
       valid_display_layout(value)) {
     _data.display_layout = static_cast<DisplayLayout>(value);
+  }
+  if (record_read(status, _store.get_bool(KEY_UNHEALTHY_ALERT, flag))) {
+    _data.unhealthy_alert = flag;
+  }
+  if (record_read(status, _store.get_int(KEY_PAD_LED_TIMEOUT, value)) &&
+      is_choice(value, PAD_LED_TIMEOUT_SECONDS)) {
+    _data.pad_led_timeout = value;
   }
 
   if (record_read(status, _store.get_int(KEY_ABC_DAYS, value)) &&

@@ -25,4 +25,9 @@ void draw_touch_test_screen(u8g2_t &renderer, const DisplayValues &values);
 // and what it means, No and Yes with the chosen one filled, and the pad legend.
 void draw_confirm_screen(u8g2_t &renderer, const DisplayValues &values);
 
+// CO2 calibration: the Settings title with the item at the top right, the
+// countdown, progress or result with a detail line, and what the middle pad
+// does: cancel while counting down, else back.
+void draw_calibration_screen(u8g2_t &renderer, const DisplayValues &values);
+
 #endif // OOA_SETTINGS_SCREEN_H

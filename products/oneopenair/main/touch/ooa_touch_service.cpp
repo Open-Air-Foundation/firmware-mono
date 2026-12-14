@@ -74,6 +74,14 @@ void TouchService::stop() {
   _events = nullptr;
 }
 
+void TouchService::set_pad_led_timeout_ms(uint32_t timeout_ms) {
+  _pad_led_timeout_ms = timeout_ms;
+  if (_task) {
+    const Signal wake = Signal::Wake;
+    RTOS::queue_send(_signals, &wake, 0); // A pending signal wakes the worker as well.
+  }
+}
+
 void TouchService::interrupt_handler(void *arg) {
   auto *touch_service = static_cast<TouchService *>(arg);
   const Signal signal = Signal::Interrupt;
@@ -91,7 +99,8 @@ void TouchService::run() {
     const bool idle = read_touch(_events) && publish_long_presses(_events) &&
                       _gpio.get_level(_interrupt_pin) == 1;
     // A held pad wakes the worker when its long-press time is reached.
-    const uint32_t wait_ms = std::min(idle ? UINT32_MAX : RETRY_MS, ms_to_next_long_press());
+    uint32_t wait_ms = std::min(idle ? UINT32_MAX : RETRY_MS, ms_to_next_long_press());
+    wait_ms = std::min(wait_ms, update_pad_leds());
     Signal signal;
     if (RTOS::queue_receive(_signals, &signal, wait_ms) && signal == Signal::Stop) {
       break;
@@ -104,6 +113,9 @@ bool TouchService::read_touch(RtosQueueHandle events) {
   TouchData data{};
   if (!_sensor->read(data) || !publish_changes(events, data) || !_sensor->clear_interrupt()) {
     return false;
+  }
+  if (data.touched) {
+    _last_touch_ms = RTOS::get_time_ms();
   }
   // A short tap may already have ended while the press was latched.
   return _sensor->read(data) && publish_changes(events, data);
@@ -156,6 +168,19 @@ bool TouchService::publish_long_presses(RtosQueueHandle events) {
     }
   }
   return true;
+}
+
+uint32_t TouchService::update_pad_leds() {
+  const uint32_t timeout_ms = _pad_led_timeout_ms;
+  const uint64_t idle_ms = RTOS::get_time_ms() - _last_touch_ms;
+  const bool dark = timeout_ms > 0 && idle_ms >= timeout_ms;
+  if (dark != _pad_leds_dark && _sensor->set_pad_leds_lit(!dark)) {
+    _pad_leds_dark = dark;
+  }
+  if (timeout_ms == 0 || dark) {
+    return UINT32_MAX;
+  }
+  return static_cast<uint32_t>(timeout_ms - idle_ms);
 }
 
 uint32_t TouchService::ms_to_next_long_press() const {

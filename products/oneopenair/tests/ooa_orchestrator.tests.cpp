@@ -459,6 +459,61 @@ TEST_CASE_METHOD(CorrectionFixture, "OneOpenAir records gaps for unavailable cor
   CHECK(plot(ui_model::View::Pm25Trend).points[0] == 10);
 }
 
+TEST_CASE_METHOD(CorrectionFixture, "A confirmed CO2 calibration is requested after its countdown",
+                 "[oneopenair][orchestrator]") {
+  auto touch = [&](TouchPad pad, TouchAction action) {
+    const Event event{.type = EventType::TouchChanged, .touch = {pad, action}};
+    REQUIRE(RTOS::queue_send(events, &event));
+    REQUIRE(orchestrator.process_next_event());
+  };
+  touch(TouchPad::Select, TouchAction::ShortPress);
+  touch(TouchPad::Left, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress); // Maintenance
+  touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress); // CO2 calibration
+  touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress); // Yes
+  REQUIRE(shown().screen == Screen::Calibration);
+  CHECK(std::get<CalibrationData>(shown().data).phase == CalibrationPhase::Waiting);
+  CHECK(std::get<CalibrationData>(shown().data).seconds_left == 60);
+
+  // Each second of the countdown is drawn without an event.
+  rtos.now_ms += 1000;
+  CHECK_FALSE(orchestrator.process_next_event());
+  CHECK(std::get<CalibrationData>(shown().data).seconds_left == 59);
+
+  // The producer is not started here, so the request is not queued.
+  rtos.now_ms += ui_model::CALIBRATION_DELAY_MS;
+  CHECK_FALSE(orchestrator.process_next_event());
+  CHECK(std::get<CalibrationData>(shown().data).phase == CalibrationPhase::Failed);
+
+  // A result from the producer is shown on the page.
+  Event done{.type = EventType::Co2CalibrationDone};
+  done.co2_cal_result = static_cast<uint8_t>(Co2CalibrationResult::Success);
+  REQUIRE(RTOS::queue_send(events, &done));
+  REQUIRE(orchestrator.process_next_event());
+  CHECK(std::get<CalibrationData>(shown().data).phase == CalibrationPhase::Done);
+}
+
+TEST_CASE_METHOD(CorrectionFixture, "Unhealthy CO2 blinks Summary through the event loop",
+                 "[oneopenair][orchestrator]") {
+  SensorData co2{};
+  co2.type = SensorType::CO2;
+  co2.co2 = CO2Data{2500};
+  publish(co2);
+  REQUIRE(shown().screen == Screen::Summary);
+  CHECK(std::get<SummaryData>(shown().data).alert_inverted == ui_model::ALERT_CO2);
+  rtos.now_ms += UIManager::ALERT_BLINK_MS;
+  CHECK_FALSE(orchestrator.process_next_event());
+  CHECK(std::get<SummaryData>(shown().data).alert_inverted == 0);
+  rtos.now_ms += UIManager::ALERT_MS;
+  CHECK_FALSE(orchestrator.process_next_event());
+  CHECK(std::get<SummaryData>(shown().data).alert_inverted == 0);
+  // Later readings at the same level start no new alert.
+  publish(co2);
+  CHECK(std::get<SummaryData>(shown().data).alert_inverted == 0);
+}
+
 } // namespace
 
 TEST_CASE_METHOD(EventQueueFixture, "OneOpenAir loads settings at start and saves changes",

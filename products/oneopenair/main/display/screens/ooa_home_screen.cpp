@@ -439,6 +439,11 @@ void format_uptime(char *out, size_t size, uint32_t minutes) {
 
 // Simple layout: fewer labels and larger figures.
 
+// Simple Summary: the name line, the figure baseline and the rule under them.
+constexpr int SIMPLE_NAME_BASE = HOME_TOP + 13;
+constexpr int SIMPLE_FIGURE_BASE = SIMPLE_NAME_BASE + 42;
+constexpr int SIMPLE_RULE_Y = SIMPLE_FIGURE_BASE + 8;
+
 // A water drop 7 px wide standing on base, centred on cx.
 void drop_icon(u8g2_t &r, int cx, int base) {
   u8g2_DrawTriangle(&r, cx, base - 9, cx - 3, base - 4, cx + 4, base - 4);
@@ -450,9 +455,9 @@ void drop_icon(u8g2_t &r, int cx, int base) {
 // in small type, spread across one row. A GO IAQS score takes the half of
 // the better reading, which moves to the row in place of VOC and NOx.
 void draw_summary_simple(u8g2_t &r, const DisplayValues &values) {
-  constexpr int NAME_BASE = HOME_TOP + 13;
-  constexpr int FIGURE_BASE = NAME_BASE + 42;
-  constexpr int RULE_Y = FIGURE_BASE + 8;
+  constexpr int NAME_BASE = SIMPLE_NAME_BASE;
+  constexpr int FIGURE_BASE = SIMPLE_FIGURE_BASE;
+  constexpr int RULE_Y = SIMPLE_RULE_Y;
   constexpr int DROP_W = 9;
   constexpr int GAS_LINE_H = 10;
   const Measures &m = values.readings;
@@ -699,15 +704,9 @@ void draw_glance_simple(u8g2_t &r, const DisplayValues &values) {
   text_centre(r, area_cx, value_base, value);
 }
 
-} // namespace
-
-void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values) {
-  begin(renderer);
-  view_marks(renderer, values);
-  if (values.style.simple) {
-    draw_summary_simple(renderer, values);
-    return;
-  }
+// Full Summary: CO2 and PM2.5 columns, or the GO IAQS score in one, over the
+// reading strip.
+void draw_summary_full(u8g2_t &renderer, const DisplayValues &values) {
   const Measures &m = values.readings;
   char co2[16];
   char pm25[16];
@@ -733,6 +732,59 @@ void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values) {
   }
   u8g2_DrawBox(&renderer, half, HOME_TOP + COLUMN_HEADER_H, 2, FIGURES_H - COLUMN_HEADER_H);
   reading_strip(renderer, HOME_TOP + FIGURES_H + 1, values, slot);
+}
+
+// Inverts, with XOR, the figure column of each metric in the alert; the whole
+// area under the marks when no column shows one of them.
+void invert_alert(u8g2_t &r, const DisplayValues &values) {
+  const auto *summary = std::get_if<SummaryData>(&values.data);
+  if (summary == nullptr || summary->alert_inverted == 0) {
+    return;
+  }
+  const int w = width(r);
+  int half = (w - 2) / 2;
+  int gap = 2;
+  int bottom = HOME_TOP + FIGURES_H;
+  if (values.style.simple) {
+    half = w / 2;
+    gap = 0;
+    bottom = SIMPLE_RULE_Y;
+  }
+  int slot = ui_model::SLOT_NONE;
+  if (summary->iaqs_score >= 0) {
+    slot = summary->iaqs_slot;
+  }
+  const struct {
+    uint8_t bit;
+    int x;
+    int width;
+  } columns[2] = {{ui_model::ALERT_CO2, 0, half},
+                  {ui_model::ALERT_PM25, half + gap, w - half - gap}};
+  u8g2_SetDrawColor(&r, 2); // XOR
+  bool any = false;
+  for (int i = 0; i < 2; ++i) {
+    if ((summary->alert_inverted & columns[i].bit) != 0 && i != slot) {
+      u8g2_DrawBox(&r, columns[i].x, HOME_TOP, columns[i].width, bottom - HOME_TOP);
+      any = true;
+    }
+  }
+  if (!any) {
+    u8g2_DrawBox(&r, 0, HOME_TOP, w, height(r) - HOME_TOP);
+  }
+  u8g2_SetDrawColor(&r, screen_draw::INK);
+}
+
+} // namespace
+
+void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values) {
+  begin(renderer);
+  view_marks(renderer, values);
+  if (values.style.simple) {
+    draw_summary_simple(renderer, values);
+  } else {
+    draw_summary_full(renderer, values);
+  }
+  invert_alert(renderer, values);
 }
 
 void draw_score_screen(u8g2_t &renderer, const DisplayValues &values) {

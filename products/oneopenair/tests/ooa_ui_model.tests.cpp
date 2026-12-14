@@ -85,7 +85,7 @@ TEST_CASE("Settings: groups open at Back and Back returns to the group's item",
   CHECK(state.group == Group::Display);
   CHECK(ui_model::item_at(state.group, state.item) == Item::Back);
   CHECK(std::string(ui_model::group_name(state.group)) == "Display");
-  CHECK(ui_model::item_count(Group::Display) == 10);
+  CHECK(ui_model::item_count(Group::Display) == 12);
 
   ui_model::handle(state, Input::Middle);
   CHECK(state.group == Group::Main);
@@ -111,6 +111,8 @@ TEST_CASE("Maintenance: Touch test counts touches and Hold returns to the group"
   CHECK(state.group == Group::Maintenance);
   CHECK(std::string(ui_model::group_name(state.group)) == "Maintenance");
   ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Right);
   REQUIRE(ui_model::item_at(state.group, state.item) == Item::TouchTest);
   CHECK(std::string(ui_model::item_value(Item::TouchTest, state.settings)) == "Open");
 
@@ -134,7 +136,9 @@ TEST_CASE("Maintenance: Touch test counts touches and Hold returns to the group"
   ui_model::handle(state, Input::Hold);
 
   // Back returns to the main items at Maintenance.
-  ui_model::handle(state, Input::Left);
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Right);
+  REQUIRE(ui_model::item_at(state.group, state.item) == Item::Back);
   ui_model::handle(state, Input::Middle);
   CHECK(state.group == Group::Main);
   CHECK(ui_model::item_at(state.group, state.item) == Item::Maintenance);
@@ -407,4 +411,136 @@ TEST_CASE("Display: Layout asks first and switches only on Yes", "[oneopenair][u
   CHECK(std::string(ui_model::item_value(Item::Layout, state.settings)) == "Simple");
   CHECK(std::string(ui_model::confirm_question(Item::Layout, state.settings)) ==
         "Switch to Full layout?");
+}
+
+TEST_CASE("Display: Pad LEDs and Unhealthy alert step through their values",
+          "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  CHECK(std::string(ui_model::item_value(Item::PadLeds, state.settings)) == "Always on");
+  CHECK(std::string(ui_model::item_value(Item::Alert, state.settings)) == "On");
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Middle); // Display
+  while (ui_model::item_at(state.group, state.item) != Item::PadLeds) {
+    ui_model::handle(state, Input::Right);
+  }
+  const char *expected[] = {"10 s", "30 s", "60 s", "Always on"};
+  for (const char *value : expected) {
+    const ui_model::Result r = ui_model::handle(state, Input::Middle);
+    CHECK(r.settings_changed);
+    CHECK(r.redraw == Redraw::Partial);
+    CHECK(std::string(ui_model::item_value(Item::PadLeds, state.settings)) == value);
+  }
+  ui_model::handle(state, Input::Right);
+  REQUIRE(ui_model::item_at(state.group, state.item) == Item::Alert);
+  ui_model::handle(state, Input::Middle);
+  CHECK_FALSE(state.settings.unhealthy_alert);
+  CHECK(std::string(ui_model::item_value(Item::Alert, state.settings)) == "Off");
+}
+
+TEST_CASE("Maintenance: CO2 ABC steps through its periods in order", "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Left);
+  ui_model::handle(state, Input::Middle); // Maintenance
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Right);
+  REQUIRE(ui_model::item_at(state.group, state.item) == Item::Co2Abc);
+  CHECK(std::string(ui_model::item_value(Item::Co2Abc, state.settings)) == "8 days");
+  const char *expected[] = {"30 days", "90 days", "180 days", "Off", "1 day", "8 days"};
+  for (const char *value : expected) {
+    CHECK(ui_model::handle(state, Input::Middle).settings_changed);
+    CHECK(std::string(ui_model::item_value(Item::Co2Abc, state.settings)) == value);
+  }
+  CHECK(state.settings.co2_abc_days == 8);
+
+  // A period set elsewhere shows as Custom and steps to the first choice.
+  state.settings.co2_abc_days = 15;
+  CHECK(std::string(ui_model::item_value(Item::Co2Abc, state.settings)) == "Custom");
+  ui_model::handle(state, Input::Middle);
+  CHECK(state.settings.co2_abc_days == 1);
+}
+
+TEST_CASE("Maintenance: CO2 calibration asks first, then counts down until cancelled",
+          "[oneopenair][ui_model]") {
+  using ui_model::CalibrationAction;
+  using ui_model::Item;
+  ui_model::State state;
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Left);
+  ui_model::handle(state, Input::Middle); // Maintenance
+  ui_model::handle(state, Input::Right);
+  REQUIRE(ui_model::item_at(state.group, state.item) == Item::Co2Calibration);
+  CHECK(std::string(ui_model::item_value(Item::Co2Calibration, state.settings)) == "Open");
+
+  ui_model::handle(state, Input::Middle);
+  CHECK(state.page == Page::Confirm);
+  CHECK(std::string(ui_model::confirm_question(Item::Co2Calibration, state.settings)) ==
+        "Calibrate CO2?");
+  // No returns to the group without starting.
+  ui_model::Result r = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == Page::Settings);
+  CHECK(r.calibration == CalibrationAction::None);
+
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  r = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == Page::Calibration);
+  CHECK(state.calibration == CalibrationPhase::Waiting);
+  CHECK(r.calibration == CalibrationAction::Start);
+  CHECK(r.redraw == Redraw::Fast);
+  CHECK_FALSE(r.settings_changed);
+
+  // Left and right do nothing; middle cancels while it is still waiting.
+  CHECK(ui_model::handle(state, Input::Left).redraw == Redraw::None);
+  r = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == Page::Settings);
+  CHECK(ui_model::item_at(state.group, state.item) == Item::Co2Calibration);
+  CHECK(r.calibration == CalibrationAction::Cancel);
+
+  // Once requested, leaving does not cancel it; Hold returns Home.
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Middle);
+  state.calibration = CalibrationPhase::Running;
+  r = ui_model::handle(state, Input::Hold);
+  CHECK(state.page == Page::Home);
+  CHECK(r.calibration == CalibrationAction::None);
+}
+
+TEST_CASE("Calibration results map to their phases", "[oneopenair][ui_model]") {
+  CHECK(ui_model::calibration_result(0) == CalibrationPhase::Done);
+  CHECK(ui_model::calibration_result(1) == CalibrationPhase::Unsupported);
+  CHECK(ui_model::calibration_result(2) == CalibrationPhase::Failed);
+  CHECK(ui_model::calibration_result(9) == CalibrationPhase::Failed);
+}
+
+TEST_CASE("Unhealthy rises report each metric once as it turns unhealthy",
+          "[oneopenair][ui_model]") {
+  ui_model::UnhealthyLevels levels;
+  Measures m{};
+  m.co2 = CO2Data{1500};
+  m.pm_a.pm_25 = 50.0f; // US AQI 137: sensitive groups
+  CHECK(ui_model::unhealthy_rises(levels, m) == 0);
+  m.co2 = CO2Data{1501};
+  CHECK(ui_model::unhealthy_rises(levels, m) == ui_model::ALERT_CO2);
+  CHECK(ui_model::unhealthy_rises(levels, m) == 0); // still unhealthy: no new rise
+  m.pm_a.pm_25 = 60.0f;                             // US AQI 153: unhealthy
+  CHECK(ui_model::unhealthy_rises(levels, m) == ui_model::ALERT_PM25);
+
+  // A missing reading keeps the last state.
+  Measures missing{};
+  CHECK(ui_model::unhealthy_rises(levels, missing) == 0);
+  CHECK(levels.co2);
+  CHECK(levels.pm25);
+
+  // Back to healthy, then unhealthy again: a new rise.
+  m.co2 = CO2Data{900};
+  m.pm_a.pm_25 = 5.0f;
+  CHECK(ui_model::unhealthy_rises(levels, m) == 0);
+  m.co2 = CO2Data{2500};
+  m.pm_a.pm_25 = 100.0f;
+  CHECK(ui_model::unhealthy_rises(levels, m) == (ui_model::ALERT_CO2 | ui_model::ALERT_PM25));
 }

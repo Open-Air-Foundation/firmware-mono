@@ -222,6 +222,54 @@ void draw_touch_test_screen(u8g2_t &renderer, const DisplayValues &values) {
   middle_legend(renderer, "hold to leave");
 }
 
+namespace {
+
+struct CalibrationText {
+  const char *line = "";
+  const char *detail = "";
+};
+
+// The headline and detail of a calibration phase; Waiting writes its countdown
+// into countdown.
+CalibrationText calibration_text(const CalibrationData &data, char *countdown, size_t size) {
+  switch (data.phase) {
+  case CalibrationPhase::Waiting:
+    std::snprintf(countdown, size, "Starts in %d s", data.seconds_left);
+    return {countdown, "Keep the monitor outdoors."};
+  case CalibrationPhase::Running:
+    return {"Calibrating", "Takes up to a minute."};
+  case CalibrationPhase::Done:
+    return {"Calibrated", "The CO2 baseline is 400 ppm."};
+  case CalibrationPhase::Unsupported:
+    return {"Not available", "No CO2 sensor can calibrate."};
+  case CalibrationPhase::Failed:
+    break;
+  }
+  return {"Failed", "The sensor did not confirm it."};
+}
+
+} // namespace
+
+void draw_calibration_screen(u8g2_t &renderer, const DisplayValues &values) {
+  const auto *found = std::get_if<CalibrationData>(&values.data);
+  const CalibrationData empty;
+  const CalibrationData &data = found != nullptr ? *found : empty;
+  begin(renderer);
+  const int w = width(renderer);
+  header(renderer, "Maintenance", "CO2 calibration", values.style.simple);
+  char countdown[24];
+  const CalibrationText shown = calibration_text(data, countdown, sizeof(countdown));
+  u8g2_SetFont(&renderer, u8g2_font_helvB14_tf);
+  text_centre(renderer, w / 2, 56, shown.line);
+  u8g2_SetFont(&renderer, u8g2_font_helvR08_tr);
+  text_centre(renderer, w / 2, 76, shown.detail);
+  const char *legend = "back";
+  if (data.phase == CalibrationPhase::Waiting) {
+    legend = "cancel";
+  }
+  middle_legend(renderer, legend);
+}
+
 void draw_confirm_screen(u8g2_t &renderer, const DisplayValues &values) {
   const auto *data = std::get_if<ConfirmData>(&values.data);
   const ConfirmData empty;

@@ -25,6 +25,9 @@ public:
   static uint32_t ms_to_next_long_press(const TouchService &touch_service) {
     return touch_service.ms_to_next_long_press();
   }
+  static uint32_t update_pad_leds(TouchService &touch_service) {
+    return touch_service.update_pad_leds();
+  }
 };
 
 namespace {
@@ -34,6 +37,11 @@ public:
   bool read(TouchData &data) override {
     data = latched;
     return read_ok;
+  }
+  bool set_pad_leds_lit(bool lit) override {
+    leds_lit = lit;
+    ++led_writes;
+    return leds_ok;
   }
   bool clear_interrupt() override {
     ++acks;
@@ -49,6 +57,9 @@ public:
   bool read_ok = true;
   bool ack_ok = true;
   unsigned acks = 0;
+  bool leds_lit = true;
+  bool leds_ok = true;
+  unsigned led_writes = 0;
 };
 
 struct TouchFixture : EventQueueFixture {
@@ -225,3 +236,50 @@ TEST_CASE_METHOD(TouchFixture, "Touch releases its interrupt handler if the work
   CHECK_FALSE(line.enabled);
 }
 } // namespace
+
+TEST_CASE_METHOD(TouchFixture, "Pad LEDs go dark after the timeout and light at the next touch",
+                 "[oneopenair][touch]") {
+  REQUIRE(touch_service.init(sensor, 25, pads));
+  rtos.now_ms = 1000;
+  // No timeout: the LEDs stay lit and nothing is written.
+  CHECK(TouchServiceTestAccess::update_pad_leds(touch_service) == UINT32_MAX);
+  CHECK(sensor.led_writes == 0);
+
+  touch_service.set_pad_led_timeout_ms(10000);
+  sensor.latched = sensor.settled = {TouchChannel::CH1, 0};
+  REQUIRE(sample());
+  expect(TouchPad::Right, TouchAction::Pressed);
+  sensor.latched = sensor.settled = {};
+  REQUIRE(sample());
+  expect(TouchPad::Right, TouchAction::ShortPress);
+  CHECK(TouchServiceTestAccess::update_pad_leds(touch_service) == 10000);
+  rtos.now_ms += 9999;
+  CHECK(TouchServiceTestAccess::update_pad_leds(touch_service) == 1);
+  CHECK(sensor.leds_lit);
+  rtos.now_ms += 1;
+  CHECK(TouchServiceTestAccess::update_pad_leds(touch_service) == UINT32_MAX);
+  CHECK_FALSE(sensor.leds_lit);
+  CHECK(sensor.led_writes == 1);
+
+  // A touch lights them again and restarts the timeout.
+  sensor.latched = sensor.settled = {TouchChannel::CH2, 0};
+  REQUIRE(sample());
+  expect(TouchPad::Left, TouchAction::Pressed);
+  CHECK(TouchServiceTestAccess::update_pad_leds(touch_service) == 10000);
+  CHECK(sensor.leds_lit);
+
+  // A failed write is retried on the next update.
+  rtos.now_ms += 10000;
+  sensor.leds_ok = false;
+  TouchServiceTestAccess::update_pad_leds(touch_service);
+  sensor.leds_ok = true;
+  const unsigned writes = sensor.led_writes;
+  TouchServiceTestAccess::update_pad_leds(touch_service);
+  CHECK(sensor.led_writes == writes + 1);
+  CHECK_FALSE(sensor.leds_lit);
+
+  // Turning the timeout off lights them.
+  touch_service.set_pad_led_timeout_ms(0);
+  TouchServiceTestAccess::update_pad_leds(touch_service);
+  CHECK(sensor.leds_lit);
+}

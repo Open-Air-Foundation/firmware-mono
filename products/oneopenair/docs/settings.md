@@ -12,10 +12,10 @@ starts the sensor producer.
 Each field has a typed key in the `oneopenair` NVS namespace. The table uses
 firmware field names. The shared fields follow the local API v1 vocabulary.
 `display_compensated_values`, `display_refresh_interval`, `plot_span`,
-`display_theme`, `display_layout`, `extended_pm_measures`, and
-`offline_mode` are product-local. The update interface is C++ only in this
-firmware. A local HTTP
-endpoint and cloud configuration transport are future integrations.
+`display_theme`, `display_layout`, `unhealthy_alert`, `pad_led_timeout`,
+`extended_pm_measures`, and `offline_mode` are product-local. The update
+interface is C++ only in this firmware. A local HTTP endpoint and cloud
+configuration transport are future integrations.
 [v1 configuration catalog](../../../docs/local_http_api.md#read-configuration)
 
 | Field | NVS Key | Default | Accepted Values |
@@ -31,6 +31,8 @@ endpoint and cloud configuration transport are future integrations.
 | `plot_span` | `psp` | 60 | 60, 1440 or 10080 minutes |
 | `display_theme` | `dth` | Light | Light (0), Dark (1) |
 | `display_layout` | `dly` | Full | Full (0), Simple (1) |
+| `unhealthy_alert` | `ual` | true | Blink CO₂ or PM2.5 when it turns unhealthy |
+| `pad_led_timeout` | `plt` | 0 | 0 (always lit), 10, 30 or 60 seconds |
 | `co2_abc_days` | `cad` | 8 | 0 disables automatic baseline calibration, otherwise 1–200 days |
 | `tvoc_learning_offset` | `tlo` | 12 | 1–1000 hours |
 | `nox_learning_offset` | `nlo` | 12 | 1–1000 hours |

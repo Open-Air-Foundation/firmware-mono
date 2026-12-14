@@ -39,3 +39,10 @@ and its LED. The LEDs are lit at rest and go dark while touched. The
 controller drives this feedback directly. If LED configuration fails, the
 board logs the failure and keeps the initialized touch sensor available for
 input. [CAP1133 driver](../../../components/airgradient-touch/README.md)
+
+With a pad LED timeout (Settings > Display > Pad LEDs: 10, 30 or 60 s), the
+worker darkens the LEDs once no pad has been touched for that long and
+lights them again at the next touch. It wakes for the timeout as it does for
+a long press. A failed LED write is retried at the next wake. The
+orchestrator sets the timeout at startup and after each change; "Always on"
+keeps them lit. [Settings](display.md#settings)

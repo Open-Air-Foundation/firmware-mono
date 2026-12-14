@@ -103,9 +103,10 @@ handles accepted commands sequentially on its sampling task.
 Completion events carry a `uint8_t` result: `0` is `Success`, `1` is
 `Unsupported`, and `2` is `Failed`, matching the corresponding shared result
 enums. An absent or incapable sensor reports `Unsupported`. Completion
-delivery waits for space in the application event queue. The orchestrator
-currently logs these results; UI and network request producers and result
-presentation are not connected. Requests apply sensor settings without
+delivery waits for space in the application event queue. The device
+Settings page requests a CO₂ calibration and the CO₂ ABC period, and shows
+the calibration result; the orchestrator logs every result. Network request
+producers are not connected. Requests apply sensor settings without
 persisting them.
 [Events](../main/ooa_events.h) ·
 [Result enums](../../../components/airgradient-sensors/services/sensor_manager.h) ·

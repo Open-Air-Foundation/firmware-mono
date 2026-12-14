@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "services/sensor_manager.h"
+
 namespace ui_model {
 namespace {
 
@@ -22,15 +24,21 @@ constexpr std::array<const char *, DISPLAY_REFRESH_SECONDS.size()> REFRESH_NAMES
 constexpr std::array<const char *, PLOT_SPAN_MINUTES.size()> PLOT_SPAN_NAMES{"1 h", "24 h", "7 d"};
 constexpr std::array<const char *, LED_BAR_LEVELS.size()> LED_BAR_LEVEL_NAMES{"Low", "Med", "High",
                                                                               "Max"};
+constexpr std::array<const char *, PAD_LED_TIMEOUT_SECONDS.size()> PAD_LED_NAMES{
+    "Always on", "10 s", "30 s", "60 s"};
+constexpr std::array<const char *, CO2_ABC_DAYS.size()> ABC_NAMES{"1 day",   "8 days",   "30 days",
+                                                                  "90 days", "180 days", "Off"};
 // LED modes in the order the LED bar item steps through them.
 constexpr std::array<LedMode, 4> LED_MODE_ORDER{LedMode::Off, LedMode::Co2, LedMode::Pm,
                                                 LedMode::Iaqs};
 
 constexpr std::array<Item, 3> MAIN_ITEMS{Item::Exit, Item::Display, Item::Maintenance};
-constexpr std::array<Item, 10> DISPLAY_ITEMS{
-    Item::Back,          Item::Theme,    Item::Layout, Item::Frontlight, Item::LedMode,
-    Item::LedBrightness, Item::TempUnit, Item::PmUnit, Item::Refresh,    Item::PlotSpan};
-constexpr std::array<Item, 3> MAINTENANCE_ITEMS{Item::Back, Item::TouchTest, Item::ResetSettings};
+constexpr std::array<Item, 12> DISPLAY_ITEMS{Item::Back,       Item::Theme,   Item::Layout,
+                                             Item::Frontlight, Item::LedMode, Item::LedBrightness,
+                                             Item::PadLeds,    Item::Alert,   Item::TempUnit,
+                                             Item::PmUnit,     Item::Refresh, Item::PlotSpan};
+constexpr std::array<Item, 5> MAINTENANCE_ITEMS{Item::Back, Item::Co2Calibration, Item::Co2Abc,
+                                                Item::TouchTest, Item::ResetSettings};
 
 template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
   for (size_t i = 0; i < N; ++i) {
@@ -83,11 +91,11 @@ template <size_t N> int choice_index(int value, const std::array<int, N> &choice
   return -1;
 }
 
-// The smallest choice above value; the first choice after the largest. The
-// choices are in ascending order.
 // b after a, a after anything else.
 template <typename T> T other(T value, T a, T b) { return value == a ? b : a; }
 
+// The smallest choice above value; the first choice after the largest. The
+// choices are in ascending order.
 template <size_t N> int next_choice(int value, const std::array<int, N> &choices) {
   for (const int choice : choices) {
     if (choice > value) {
@@ -95,6 +103,13 @@ template <size_t N> int next_choice(int value, const std::array<int, N> &choices
     }
   }
   return choices[0];
+}
+
+// The choice after value in list order, wrapping around; the first choice
+// when value is not one of them.
+template <size_t N> int next_in_order(int value, const std::array<int, N> &choices) {
+  const int index = choice_index(value, choices);
+  return choices[static_cast<size_t>(index + 1) % N];
 }
 
 // Name of value in names, or fallback when value is not one of the choices.
@@ -169,6 +184,30 @@ Result handle_confirm(State &state, Input input) {
     DisplayLayout &layout = state.settings.display_layout;
     layout = other(layout, DisplayLayout::Full, DisplayLayout::Simple);
     r.settings_changed = true;
+  } else if (state.confirm_item == Item::Co2Calibration) {
+    state.page = Page::Calibration;
+    state.calibration = CalibrationPhase::Waiting;
+    r.calibration = CalibrationAction::Start;
+  }
+  return r;
+}
+
+Result handle_calibration(State &state, Input input) {
+  Result r;
+  switch (input) {
+  case Input::Left:
+  case Input::Right:
+    return r;
+  case Input::Middle:
+    state.page = Page::Settings;
+    break;
+  case Input::Hold:
+    state.page = Page::Home;
+    break;
+  }
+  r.redraw = Redraw::Fast;
+  if (state.calibration == CalibrationPhase::Waiting) {
+    r.calibration = CalibrationAction::Cancel;
   }
   return r;
 }
@@ -237,6 +276,15 @@ void step_value(State &state, Item item) {
   case Item::PlotSpan:
     s.plot_span = next_choice(s.plot_span, PLOT_SPAN_MINUTES);
     break;
+  case Item::Alert:
+    s.unhealthy_alert = !s.unhealthy_alert;
+    break;
+  case Item::PadLeds:
+    s.pad_led_timeout = next_choice(s.pad_led_timeout, PAD_LED_TIMEOUT_SECONDS);
+    break;
+  case Item::Co2Abc:
+    s.co2_abc_days = next_in_order(s.co2_abc_days, CO2_ABC_DAYS);
+    break;
   default:
     return;
   }
@@ -276,6 +324,7 @@ Result handle_settings(State &state, Input input) {
     return {Redraw::Fast};
   case Item::ResetSettings:
   case Item::Layout:
+  case Item::Co2Calibration:
     open_confirm(state);
     return {Redraw::Fast};
   case Item::Theme:
@@ -301,6 +350,8 @@ Result handle(State &state, Input input) {
     return handle_touch_test(state, input);
   case Page::Confirm:
     return handle_confirm(state, input);
+  case Page::Calibration:
+    return handle_calibration(state, input);
   }
   return {};
 }
@@ -377,6 +428,8 @@ const char *confirm_question(Item item, const SettingsData &settings) {
     return "Reset settings?";
   case Item::Layout:
     return simple ? "Switch to Full layout?" : "Switch to Simple layout?";
+  case Item::Co2Calibration:
+    return "Calibrate CO2?";
   default:
     return "";
   }
@@ -389,6 +442,8 @@ const char *confirm_detail(Item item, const SettingsData &settings) {
     return "Restores every setting to its default.";
   case Item::Layout:
     return simple ? "Names and units on every view." : "Less text, larger figures.";
+  case Item::Co2Calibration:
+    return "Put it outdoors; it starts after 60 s.";
   default:
     return "";
   }
@@ -420,8 +475,16 @@ const char *item_name(Item item) {
     return "Maintenance";
   case Item::Back:
     return "Settings";
+  case Item::Alert:
+    return "Unhealthy alert";
+  case Item::PadLeds:
+    return "Pad LEDs";
   case Item::TouchTest:
     return "Touch test";
+  case Item::Co2Calibration:
+    return "CO2 calibration";
+  case Item::Co2Abc:
+    return "CO2 ABC";
   case Item::ResetSettings:
     return "Reset settings";
   case Item::Exit:
@@ -454,7 +517,14 @@ const char *item_value(Item item, const SettingsData &settings) {
                        "");
   case Item::PlotSpan:
     return choice_name(settings.plot_span, PLOT_SPAN_MINUTES, PLOT_SPAN_NAMES, "");
+  case Item::Alert:
+    return settings.unhealthy_alert ? "On" : "Off";
+  case Item::PadLeds:
+    return choice_name(settings.pad_led_timeout, PAD_LED_TIMEOUT_SECONDS, PAD_LED_NAMES, "");
+  case Item::Co2Abc:
+    return choice_name(settings.co2_abc_days, CO2_ABC_DAYS, ABC_NAMES, "Custom");
   case Item::TouchTest:
+  case Item::Co2Calibration:
     return "Open";
   case Item::Exit:
   case Item::Display:
@@ -516,6 +586,46 @@ int goiaqs_summary_slot(const GoIaqs &iaqs, int previous) {
 int plot_span_index(int minutes) {
   const int index = choice_index(minutes, PLOT_SPAN_MINUTES);
   return index < 0 ? 0 : index;
+}
+
+CalibrationPhase calibration_result(uint8_t co2_cal_result) {
+  switch (static_cast<Co2CalibrationResult>(co2_cal_result)) {
+  case Co2CalibrationResult::Success:
+    return CalibrationPhase::Done;
+  case Co2CalibrationResult::Unsupported:
+    return CalibrationPhase::Unsupported;
+  default:
+    return CalibrationPhase::Failed;
+  }
+}
+
+namespace {
+
+// Records unhealthy in last; true when it turned unhealthy.
+bool turned_unhealthy(bool &last, bool unhealthy) {
+  const bool rose = unhealthy && !last;
+  last = unhealthy;
+  return rose;
+}
+
+} // namespace
+
+uint8_t unhealthy_rises(UnhealthyLevels &levels, const Measures &readings) {
+  uint8_t rises = 0;
+  if (readings.co2.is_valid()) {
+    const auto category = air_quality::co2_to_category(readings.co2.co2);
+    if (turned_unhealthy(levels.co2, category >= air_quality::Co2Category::ToBeAvoided)) {
+      rises |= ALERT_CO2;
+    }
+  }
+  if (readings.pm_a.is_pm_25_valid()) {
+    const int aqi = air_quality::pm25_to_us_aqi(readings.pm_a.pm_25);
+    const auto category = air_quality::us_aqi_to_category(aqi);
+    if (turned_unhealthy(levels.pm25, category >= air_quality::UsAqiCategory::Unhealthy)) {
+      rises |= ALERT_PM25;
+    }
+  }
+  return rises;
 }
 
 const char *level_name(air_quality::Co2Category category) {

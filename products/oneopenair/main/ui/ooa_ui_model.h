@@ -38,8 +38,8 @@ enum class View : uint8_t {
 };
 inline constexpr int VIEW_COUNT = static_cast<int>(View::Count);
 
-// The page on the screen. Touch test and Confirm open from Settings.
-enum class Page : uint8_t { Home, Settings, TouchTest, Confirm };
+// The page on the screen. Touch test, Confirm and Calibration open from Settings.
+enum class Page : uint8_t { Home, Settings, TouchTest, Confirm, Calibration };
 
 // Settings carousels: the main items, and the items of each group.
 enum class Group : uint8_t { Main, Display, Maintenance };
@@ -60,9 +60,16 @@ enum class Item : uint8_t {
   PmUnit,
   Refresh,
   PlotSpan,
-  TouchTest,     // counts the touches of each pad
-  ResetSettings, // restores the default settings, after a Confirm page
+  Alert,          // blink CO2 or PM2.5 on Summary when it turns unhealthy
+  PadLeds,        // pad LED timeout
+  TouchTest,      // counts the touches of each pad
+  Co2Calibration, // baseline calibration to 400 ppm, after a Confirm page
+  Co2Abc,         // automatic baseline calibration period
+  ResetSettings,  // restores the default settings, after a Confirm page
 };
+
+// What the orchestrator does with the calibration after an input.
+enum class CalibrationAction : uint8_t { None, Start, Cancel };
 
 inline constexpr int PAD_COUNT = 3; // left, middle, right
 
@@ -78,12 +85,14 @@ struct State {
   int touch_counts[PAD_COUNT] = {}; // Touch test: touches since the page opened
   Item confirm_item = Item::Exit;   // the action the Confirm page asks about
   bool confirm_yes = false;         // Yes chosen on the Confirm page, else No
+  CalibrationPhase calibration = CalibrationPhase::Waiting; // shown on the Calibration page
 };
 
 struct Result {
   Redraw redraw = Redraw::None;
   bool settings_changed = false;
   bool reset_settings = false; // Reset settings confirmed
+  CalibrationAction calibration = CalibrationAction::None;
 };
 
 // Applies one input to the state.
@@ -93,11 +102,14 @@ struct Result {
 // Exit returns Home, on a group opens it at Back, on Back returns to the main
 // items at that group, on Touch test opens it, on Reset settings or Layout
 // opens its Confirm page, and on a setting steps it to its next value. Hold
-// returns Home.
+// returns Home. Reset settings, Layout and CO2 calibration open a Confirm page.
 // Touch test: each pad input counts a touch; Hold returns to Settings.
 // Confirm: left chooses No, right Yes; middle applies the choice and returns
 // to Settings; Hold returns Home. Yes on Layout switches it and asks for a
-// fast refresh.
+// fast refresh. Yes on CO2 calibration opens the Calibration page, Waiting,
+// and starts the countdown.
+// Calibration: middle returns to Settings and Hold returns Home; either
+// cancels a calibration still Waiting. Left and right do nothing.
 Result handle(State &state, Input input);
 
 // Whether a Home view is in the scroll order: Score only while the LED bar
@@ -154,6 +166,29 @@ const char *confirm_detail(Item item, const SettingsData &settings);
 
 // Index of minutes in PLOT_SPAN_MINUTES; 0 when it is not a choice.
 int plot_span_index(int minutes);
+
+// Seconds from the CO2 calibration's Yes to its request, to take the monitor
+// outdoors.
+inline constexpr uint32_t CALIBRATION_DELAY_MS = 60 * 1000;
+
+// Calibration phase for a Co2CalibrationDone result: Done, Unsupported, or
+// Failed for anything else.
+CalibrationPhase calibration_result(uint8_t co2_cal_result);
+
+// Air quality alert: bits for the metrics whose figure blinks.
+inline constexpr uint8_t ALERT_CO2 = 1u << 0;
+inline constexpr uint8_t ALERT_PM25 = 1u << 1;
+
+// Whether CO2 and PM2.5 were last seen unhealthy: CO2 above 1500 ppm, PM2.5 at
+// US AQI Unhealthy or worse, the first levels with the unhappy faces.
+struct UnhealthyLevels {
+  bool co2 = false;
+  bool pm25 = false;
+};
+
+// Records the readings in levels; a missing reading keeps its last state.
+// Returns the ALERT_ bits of the metrics that turned unhealthy.
+uint8_t unhealthy_rises(UnhealthyLevels &levels, const Measures &readings);
 
 } // namespace ui_model
 

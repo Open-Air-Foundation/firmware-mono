@@ -17,18 +17,19 @@
 #include "ooa_types.h"
 
 enum class Screen : uint8_t {
-  Summary,    // CO2 and PM2.5 side by side, the other readings below
-  Score,      // GO IAQS score with its scale and sub-scores
-  Co2Glance,  // CO2 alone with its air quality level
-  Pm25Glance, // PM2.5 alone with its air quality level
-  Co2Trend,   // CO2 over the plot span
-  Pm25Trend,  // PM2.5 over the plot span
-  TempTrend,  // temperature over the plot span
-  RhTrend,    // humidity over the plot span
-  System,     // serial number, model, firmware, uptime and last reset
-  Settings,   // the Settings carousel
-  TouchTest,  // the touches of each pad since the page opened
-  Confirm,    // a question with No and Yes
+  Summary,     // CO2 and PM2.5 side by side, the other readings below
+  Score,       // GO IAQS score with its scale and sub-scores
+  Co2Glance,   // CO2 alone with its air quality level
+  Pm25Glance,  // PM2.5 alone with its air quality level
+  Co2Trend,    // CO2 over the plot span
+  Pm25Trend,   // PM2.5 over the plot span
+  TempTrend,   // temperature over the plot span
+  RhTrend,     // humidity over the plot span
+  System,      // serial number, model, firmware, uptime and last reset
+  Settings,    // the Settings carousel
+  TouchTest,   // the touches of each pad since the page opened
+  Confirm,     // a question with No and Yes
+  Calibration, // a CO2 calibration's countdown, progress or result
 };
 
 // How the panel shows a frame, weakest first.
@@ -79,9 +80,12 @@ struct ConfirmData {
 // Data only some screens show, one kind per screen.
 // Summary while the LED bar shows GO IAQS: the score takes the column of the
 // better reading (slot 0 CO2, 1 PM2.5), which moves to the reading strip.
+// During an air quality alert the figures of the metrics in alert_inverted
+// (ui_model::ALERT_ bits) show inverted, blinking from frame to frame.
 struct SummaryData {
-  int iaqs_score = -1; // 10 (best) to 0; -1 for none
-  int iaqs_slot = -1;  // -1: no score column
+  int iaqs_score = -1;        // 10 (best) to 0; -1 for none
+  int iaqs_slot = -1;         // -1: no score column
+  uint8_t alert_inverted = 0; // ui_model::ALERT_CO2 and / or ALERT_PM25
 };
 // The Score view: the overall score and the sub-scores; -1 where missing.
 struct ScoreData {
@@ -97,6 +101,12 @@ struct TrendData {
   Plot plot;
 };
 
+// The Calibration page.
+struct CalibrationData {
+  CalibrationPhase phase = CalibrationPhase::Waiting;
+  int seconds_left = 0; // Waiting: until the request
+};
+
 struct SystemData {
   DeviceInfo device;
   uint32_t uptime_min = 0;
@@ -110,8 +120,9 @@ struct ViewMarks {
   uint8_t count = 1;
 };
 
-using ScreenData = std::variant<std::monostate, SummaryData, ScoreData, GlanceData, TrendData,
-                                SystemData, SettingsCarousel, TouchTestData, ConfirmData>;
+using ScreenData =
+    std::variant<std::monostate, SummaryData, ScoreData, GlanceData, TrendData, SystemData,
+                 SettingsCarousel, TouchTestData, ConfirmData, CalibrationData>;
 
 // How every screen presents the readings: the unit choices from the settings.
 struct DisplayStyle {
@@ -128,7 +139,7 @@ struct DisplayValues {
   ViewMarks marks; // Home screens only
   DisplayStyle style;
   // The data of the Summary, Score, glance, trend, System, Settings, Touch
-  // test or Confirm screen.
+  // test, Confirm or Calibration screen.
   ScreenData data;
 };
 

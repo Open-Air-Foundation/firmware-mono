@@ -49,9 +49,21 @@ private:
   void record_sensor_reading(const SensorData &reading);
   void handle_sensor_data(const SensorData &data);
   void handle_touch(const TouchEvent &touch);
+  // Saves the settings the touch changed and sends a changed CO2 ABC period
+  // to the sensor producer.
+  void save_settings(const ui_model::Result &result);
+  // Starts or cancels the calibration countdown.
+  void handle_calibration(ui_model::CalibrationAction action);
+  void start_calibration_countdown();
+  void cancel_calibration_countdown();
+  void handle_calibration_done(uint8_t result);
+  // Requests the CO2 calibration once its countdown ends, and redraws the
+  // alert and the countdown when due.
+  void run_due_work(uint64_t now_ms);
+  uint64_t next_due_ms() const;
   void update_display(ui_model::Redraw redraw = ui_model::Redraw::None);
   // Applies the saved settings that drive services: frontlight, refresh
-  // interval and the LED bar.
+  // interval, pad LED timeout and the LED bar.
   void apply_settings();
   // Shows the LED bar of the saved LED mode and brightness for the latest
   // readings.
@@ -62,6 +74,7 @@ private:
   RtosQueueHandle _events;
   Services _svc;
   Settings &_settings;
+  uint64_t _calibration_due_ms = 0; // 0: no countdown
 };
 
 #endif // OOA_ORCHESTRATOR_H

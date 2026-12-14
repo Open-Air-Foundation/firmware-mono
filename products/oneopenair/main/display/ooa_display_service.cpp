@@ -202,6 +202,9 @@ bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   case Screen::Confirm:
     draw_confirm_screen(_renderer, values);
     break;
+  case Screen::Calibration:
+    draw_calibration_screen(_renderer, values);
+    break;
   }
   // Only the 250 visible rows of the tile-aligned framebuffer go to the panel.
   constexpr size_t frame_bytes = PANEL_HEIGHT * TILE_COLUMNS;

@@ -9,6 +9,7 @@
 
 #include "ooa_ui_manager.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -287,8 +288,12 @@ Measures UIManager::shown_readings(const Measures &raw_readings) const {
   return raw_readings;
 }
 
-SummaryData UIManager::make_summary(const Measures &readings) {
+SummaryData UIManager::make_summary(const Measures &readings, uint64_t now_ms) {
   SummaryData summary;
+  const bool inverted_frame = (now_ms - _alert.start_ms) / ALERT_BLINK_MS % 2 == 0;
+  if (_alert.metrics != 0 && inverted_frame) {
+    summary.alert_inverted = _alert.metrics;
+  }
   if (_state.settings.led_mode != LedMode::Iaqs) {
     _iaqs_slot = ui_model::SLOT_NONE;
     return summary;
@@ -298,6 +303,67 @@ SummaryData UIManager::make_summary(const Measures &readings) {
   summary.iaqs_score = iaqs.score;
   summary.iaqs_slot = _iaqs_slot;
   return summary;
+}
+
+CalibrationData UIManager::make_calibration(uint64_t now_ms) {
+  CalibrationData data{_state.calibration, 0};
+  _countdown_next_ms = UINT64_MAX;
+  if (data.phase != CalibrationPhase::Waiting || _calibration_due_ms <= now_ms) {
+    return data;
+  }
+  const uint64_t left_ms = _calibration_due_ms - now_ms;
+  data.seconds_left = static_cast<int>((left_ms + 999) / 1000);
+  // The figure changes when the time left reaches the next whole second.
+  _countdown_next_ms = now_ms + (left_ms - 1) % 1000 + 1;
+  return data;
+}
+
+void UIManager::check_alert(const Measures &raw_readings, uint64_t now_ms) {
+  const uint8_t rises = ui_model::unhealthy_rises(_unhealthy, shown_readings(raw_readings));
+  if (rises == 0 || !_state.settings.unhealthy_alert || _state.page != ui_model::Page::Home) {
+    return;
+  }
+  if (_alert.metrics == 0) {
+    _alert.start_ms = now_ms;
+    _alert.shown = false;
+    _alert.return_view = _state.view;
+    _state.view = ui_model::View::Summary;
+  }
+  _alert.metrics |= rises;
+  _alert.end_ms = now_ms + ALERT_MS;
+}
+
+ui_model::Redraw UIManager::advance_alert(uint64_t now_ms) {
+  if (_alert.metrics == 0) {
+    return ui_model::Redraw::None;
+  }
+  if (now_ms >= _alert.end_ms) {
+    _alert.metrics = 0;
+    _alert.next_ms = UINT64_MAX;
+    _state.view = _alert.return_view;
+    // Blinking with partial refreshes leaves afterimages.
+    return ui_model::Redraw::Full;
+  }
+  const uint64_t frame = (now_ms - _alert.start_ms) / ALERT_BLINK_MS;
+  _alert.next_ms = std::min(_alert.start_ms + (frame + 1) * ALERT_BLINK_MS, _alert.end_ms);
+  if (!_alert.shown) {
+    _alert.shown = true;
+    return ui_model::Redraw::Fast; // the view may have switched to Summary
+  }
+  return ui_model::Redraw::Partial;
+}
+
+void UIManager::set_calibration(CalibrationPhase phase, uint64_t due_ms) {
+  _state.calibration = phase;
+  _calibration_due_ms = due_ms;
+}
+
+uint64_t UIManager::next_tick_ms() const {
+  uint64_t next = _alert.next_ms;
+  if (_state.page == ui_model::Page::Calibration) {
+    next = std::min(next, _countdown_next_ms);
+  }
+  return next;
 }
 
 ScoreData UIManager::make_score(const Measures &readings) const {
@@ -310,6 +376,7 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   DisplayUpdate update{};
   DisplayValues &values = update.values;
   const SettingsData &settings = _state.settings;
+  redraw = std::max(redraw, advance_alert(now_ms));
   const int span = ui_model::plot_span_index(settings.plot_span);
   values.screen = screen_for(_state.view);
   values.readings = shown_readings(raw_readings);
@@ -323,6 +390,8 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
     values.screen = Screen::TouchTest;
   } else if (_state.page == ui_model::Page::Confirm) {
     values.screen = Screen::Confirm;
+  } else if (_state.page == ui_model::Page::Calibration) {
+    values.screen = Screen::Calibration;
   } else {
     values.marks = {static_cast<uint8_t>(ui_model::view_position(_state.view, settings)),
                     static_cast<uint8_t>(ui_model::shown_view_count(settings))};
@@ -357,7 +426,10 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
     values.data = make_confirm(_state);
     break;
   case Screen::Summary:
-    values.data = make_summary(values.readings);
+    values.data = make_summary(values.readings, now_ms);
+    break;
+  case Screen::Calibration:
+    values.data = make_calibration(now_ms);
     break;
   case Screen::Score:
     values.data = make_score(values.readings);
@@ -380,6 +452,19 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
 }
 
 ui_model::Result UIManager::handle_touch(const TouchEvent &touch) {
+  if (_alert.metrics == 0) {
+    return apply_touch(touch);
+  }
+  _alert.metrics = 0;
+  _alert.next_ms = UINT64_MAX;
+  _state.view = _alert.return_view;
+  ui_model::Result result = apply_touch(touch);
+  // The blinking leaves afterimages.
+  result.redraw = std::max(result.redraw, ui_model::Redraw::Fast);
+  return result;
+}
+
+ui_model::Result UIManager::apply_touch(const TouchEvent &touch) {
   switch (touch.action) {
   case TouchAction::Pressed:
     if (touch.pad == TouchPad::Left) {

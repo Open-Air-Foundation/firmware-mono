@@ -319,7 +319,7 @@ TEST_CASE("The Settings snapshot carries the carousel", "[oneopenair][ui_manager
   const DisplayValues &values = update.values;
   CHECK(values.screen == Screen::Settings);
   CHECK(std::get<SettingsCarousel>(values.data).position == 2);
-  CHECK(std::get<SettingsCarousel>(values.data).count == 10);
+  CHECK(std::get<SettingsCarousel>(values.data).count == 12);
   CHECK(std::string(std::get<SettingsCarousel>(values.data).group) == "Display");
   CHECK(std::string(std::get<SettingsCarousel>(values.data).names[0]) == "Theme");
   CHECK(std::string(std::get<SettingsCarousel>(values.data).values[0]) == "Light");
@@ -346,7 +346,7 @@ TEST_CASE("The main Settings carousel has no group and Back is named Settings",
   main = std::get<SettingsCarousel>(ui.build_update({}, 0).values.data);
   CHECK(std::string(main.group) == "Maintenance");
   CHECK(std::string(main.names[1]) == "Settings");
-  CHECK(std::string(main.names[2]) == "Touch test");
+  CHECK(std::string(main.names[2]) == "CO2 calibration");
 }
 
 TEST_CASE("Touch test and Confirm snapshots carry their pages", "[oneopenair][ui_manager]") {
@@ -354,6 +354,8 @@ TEST_CASE("Touch test and Confirm snapshots carry their pages", "[oneopenair][ui
   ui.handle_touch({TouchPad::Select, TouchAction::ShortPress});
   ui.handle_touch({TouchPad::Left, TouchAction::Pressed});
   ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // open Maintenance
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // open Touch test
   ui.handle_touch({TouchPad::Left, TouchAction::Pressed});
@@ -466,4 +468,101 @@ TEST_CASE("Summary and Score snapshots carry the GO IAQS score", "[oneopenair][u
   settings.led_mode = LedMode::Co2;
   ui.set_settings(settings);
   CHECK(ui.state().view == ui_model::View::Summary);
+}
+
+namespace {
+Measures co2_reading(int ppm) {
+  Measures m{};
+  m.co2 = CO2Data{ppm};
+  return m;
+}
+} // namespace
+
+TEST_CASE("An unhealthy rise blinks Summary, then returns to the open view",
+          "[oneopenair][ui_manager]") {
+  using ui_model::Redraw;
+  UIManager ui;
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed}); // CO2 glance
+  const ui_model::View open = ui.state().view;
+  REQUIRE(open == ui_model::View::Co2);
+  CHECK(ui.next_tick_ms() == UINT64_MAX);
+
+  const Measures bad = co2_reading(2500);
+  ui.check_alert(bad, 1000);
+  CHECK(ui.state().view == ui_model::View::Summary);
+  DisplayUpdate update = ui.build_update(bad, 1000);
+  CHECK(update.values.screen == Screen::Summary);
+  CHECK(std::get<SummaryData>(update.values.data).alert_inverted == ui_model::ALERT_CO2);
+  CHECK(update.refresh.refresh == Refresh::Fast);
+  CHECK(update.refresh.immediate);
+  CHECK(ui.next_tick_ms() == 1000 + UIManager::ALERT_BLINK_MS);
+
+  update = ui.build_update(bad, 1000 + UIManager::ALERT_BLINK_MS);
+  CHECK(std::get<SummaryData>(update.values.data).alert_inverted == 0);
+  CHECK(update.refresh.refresh == Refresh::Partial);
+  CHECK(update.refresh.immediate);
+
+  // Still unhealthy: no new rise, so the alert ends on time.
+  ui.check_alert(bad, 5000);
+  update = ui.build_update(bad, 1000 + UIManager::ALERT_MS);
+  CHECK(update.values.screen == Screen::Co2Glance);
+  CHECK(update.refresh.refresh == Refresh::Full);
+  CHECK(ui.state().view == open);
+  CHECK(ui.next_tick_ms() == UINT64_MAX);
+}
+
+TEST_CASE("No alert while it is off or away from Home, and a touch ends one",
+          "[oneopenair][ui_manager]") {
+  UIManager ui;
+  SettingsData off;
+  off.unhealthy_alert = false;
+  ui.set_settings(off);
+  ui.check_alert(co2_reading(2500), 0);
+  CHECK(ui.next_tick_ms() == UINT64_MAX);
+  ui.build_update(co2_reading(2500), 0);
+  CHECK(ui.next_tick_ms() == UINT64_MAX);
+
+  UIManager settings_open;
+  settings_open.handle_touch({TouchPad::Select, TouchAction::ShortPress});
+  settings_open.check_alert(co2_reading(2500), 0);
+  settings_open.build_update(co2_reading(2500), 0);
+  CHECK(settings_open.next_tick_ms() == UINT64_MAX);
+
+  UIManager touched;
+  touched.handle_touch({TouchPad::Right, TouchAction::Pressed}); // CO2 glance
+  touched.check_alert(co2_reading(2500), 0);
+  touched.build_update(co2_reading(2500), 0);
+  // Right from the CO2 glance, the view that was open, after the alert ends.
+  const ui_model::Result result = touched.handle_touch({TouchPad::Right, TouchAction::Pressed});
+  CHECK(touched.state().view == ui_model::View::Pm25);
+  CHECK(result.redraw == ui_model::Redraw::Fast);
+  CHECK(touched.next_tick_ms() == UINT64_MAX);
+}
+
+TEST_CASE("The Calibration page counts down each second until the request",
+          "[oneopenair][ui_manager]") {
+  UIManager ui;
+  ui.handle_touch({TouchPad::Select, TouchAction::ShortPress});
+  ui.handle_touch({TouchPad::Left, TouchAction::Pressed});
+  ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // Maintenance
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
+  ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // Confirm
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
+  const ui_model::Result result = ui.handle_touch({TouchPad::Select, TouchAction::ShortPress});
+  REQUIRE(result.calibration == ui_model::CalibrationAction::Start);
+  ui.set_calibration(CalibrationPhase::Waiting, 1000 + ui_model::CALIBRATION_DELAY_MS);
+
+  DisplayValues values = ui.build_update({}, 1000).values;
+  REQUIRE(values.screen == Screen::Calibration);
+  CHECK(std::get<CalibrationData>(values.data).phase == CalibrationPhase::Waiting);
+  CHECK(std::get<CalibrationData>(values.data).seconds_left == 60);
+  CHECK(ui.next_tick_ms() == 2000);
+  values = ui.build_update({}, 2500).values;
+  CHECK(std::get<CalibrationData>(values.data).seconds_left == 59);
+  CHECK(ui.next_tick_ms() == 3000);
+
+  ui.set_calibration(CalibrationPhase::Done);
+  values = ui.build_update({}, 70000).values;
+  CHECK(std::get<CalibrationData>(values.data).phase == CalibrationPhase::Done);
+  CHECK(ui.next_tick_ms() == UINT64_MAX);
 }

@@ -48,10 +48,10 @@ unavailable. [Sensor producer](sensor_producer.md) ·
    returns a
    `DisplayUpdate` by value: the `DisplayValues` snapshot of what to draw and
    the `RefreshRequest` of how and when to draw it. The screen data is a
-   `std::variant` holding one kind: the GO IAQS score and its column on
-   Summary, the score and sub-scores of the Score screen, the level name and
+   `std::variant` holding one kind: the GO IAQS score, its column and the
+   figures an alert inverts on Summary, the score and sub-scores of the Score screen, the level name and
    face of a glance screen, the plot of a trend screen, the device details and uptime
-   of the System screen, or the Settings carousel.
+   of the System screen, the Settings carousel, or the Calibration page.
    [UI manager](../main/ui/ooa_ui_manager.cpp) · [Display types](../main/display/ooa_display_types.h)
 2. The orchestrator submits the update to `DisplayService::update()`.
    The worker copies the latest pending snapshot under a mutex, then releases
@@ -169,8 +169,19 @@ opens a Confirm page first. A middle hold returns
 Home from any item, and Settings opens again at Exit.
 [Settings layout](../main/display/screens/ooa_settings_screen.cpp)
 
-The Maintenance group holds two actions:
+The Maintenance group holds these items:
 
+- **CO₂ calibration** opens a Confirm page ("Calibrate CO2?", "Put it
+  outdoors; it starts after 60 s."). Yes opens the Calibration page, which
+  counts down 60 s, then shows Calibrating until the sensor reports
+  Calibrated, Failed or Not available. A middle tap returns to the group and
+  a middle hold returns Home; during the countdown either cancels it, and
+  after the request the calibration goes on. S8 calibrates to 400 ppm.
+  [Manual CO₂ calibration](sensor_producer.md#manual-co₂-calibration)
+- **CO₂ ABC** steps the automatic baseline calibration period: 1, 8, 30, 90
+  or 180 days, or Off. The orchestrator requests each saved change from the
+  sensor producer. A period set elsewhere shows as "Custom".
+  [Automatic baseline calibration](sensor_producer.md#automatic-baseline-calibration)
 - **Touch test** opens a page with a cell per pad that counts its touches
   from zero. A middle hold returns to the Maintenance group.
 - **Reset settings** opens a Confirm page. Yes restores every setting to
@@ -199,6 +210,12 @@ flowchart TD
     ConfirmLayout -- middle hold --> Home
     Maintenance -- Settings --> Settings
     Maintenance -- middle hold --> Home
+    Maintenance -- CO2 calibration --> ConfirmCalibration["Confirm"]
+    ConfirmCalibration -- No --> Maintenance
+    ConfirmCalibration -- Yes --> Calibration
+    ConfirmCalibration -- middle hold --> Home
+    Calibration -- back or cancel --> Maintenance
+    Calibration -- middle hold --> Home
     Maintenance -- Touch test --> TouchTest["Touch test"]
     TouchTest -- middle hold --> Maintenance
     Maintenance -- Reset settings --> ConfirmReset["Confirm"]
@@ -213,6 +230,8 @@ flowchart TD
 | Frontlight | `display_brightness` | Off, Low, Med, High (0, 33, 67, 100 %: about 0, 5, 10, 15 % duty) | High |
 | LED bar | `led_mode` | Off, CO₂, PM2.5, GO IAQS ([RGB bar](led.md#levels)) | CO₂ |
 | LED brightness | `led_bar_brightness` | Low, Med, High, Max (20, 50, 75, 100 %) | Max |
+| Pad LEDs | `pad_led_timeout` | Always on, 10 s, 30 s, 60 s ([pad LEDs](touch.md#pad-leds)) | Always on |
+| Unhealthy alert | `unhealthy_alert` | On, Off ([alert](#air-quality-alert)) | On |
 | Temperature | `temperature_unit` | °C, °F | °C |
 | PM2.5 unit | `pm_standard` | µg/m³, US AQI | µg/m³ |
 | Display refresh | `display_refresh_interval` | 5, 15, 30, 60 s | 5 s |
@@ -226,6 +245,23 @@ one set by the cloud, shows as "Custom"; a middle tap then moves to the next
 level above it. Each plot span keeps its own trend history, so changing the span
 shows the history already collected for it.
 [Persistent settings](settings.md) · [Choices](../main/ooa_settings.h)
+
+## Air Quality Alert
+
+With Unhealthy alert On, a CO₂ or PM2.5 reading that turns unhealthy while
+Home is open starts an alert: CO₂ above 1500 ppm, or PM2.5 at US AQI
+Unhealthy or worse, the levels with the unhappy faces. Home switches to
+Summary with a fast refresh, and the figure column of that metric blinks,
+inverted and normal in turn, every 0.6 s with partial refreshes. When the
+metric sits in the reading strip because the GO IAQS score took its column,
+the whole area under the marks blinks unless the other metric's column
+does. Another metric that turns unhealthy joins the blinking. The alert ends
+10 s after the last rise with a full refresh, which clears the afterimages,
+back on the view that was open. A touch ends it at once, back on that view,
+and the input then applies there. A metric that stays unhealthy does not
+start a new alert; it alerts again after it has been healthy. A missing
+reading keeps its last state.
+[UI manager](../main/ui/ooa_ui_manager.cpp) · [UI model](../main/ui/ooa_ui_model.h)
 
 ## Simple Layout
 
