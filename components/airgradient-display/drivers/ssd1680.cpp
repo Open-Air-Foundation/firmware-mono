@@ -31,7 +31,9 @@ constexpr uint8_t INTERNAL_TEMPERATURE_SENSOR = 0x80;
 constexpr uint8_t LOAD_TEMPERATURE = 0xB1;
 constexpr uint8_t LOAD_LUT = 0x91;
 constexpr uint8_t FAST_LUT_TEMPERATURE_C = 100;
+// Border waveform: follow LUT1 (white) or LUT0 (black).
 constexpr uint8_t WHITE_BORDER = 0x05;
+constexpr uint8_t BLACK_BORDER = 0x04;
 constexpr uint8_t PARTIAL_BORDER = 0x80;
 constexpr uint8_t NORMAL_RAM_OUTPUT = 0x80;
 constexpr uint8_t UPDATE_FULL = 0xF7;
@@ -191,6 +193,8 @@ bool SSD1680::_activate_and_wait(uint8_t sequence) {
   return _wait_idle();
 }
 
+void SSD1680::set_border(Border border) { _border = border; }
+
 bool SSD1680::_prepare(Mode mode) {
   if (!_reset()) {
     return false;
@@ -233,10 +237,11 @@ bool SSD1680::_prepare(Mode mode) {
   if (mode == Mode::Partial) {
     return _write_register(BORDER_WAVEFORM, PARTIAL_BORDER);
   }
+  const uint8_t border = _border == Border::Black ? BLACK_BORDER : WHITE_BORDER;
+  if (!_write_register(BORDER_WAVEFORM, border)) {
+    return false;
+  }
   if (mode == Mode::Full) {
-    if (!_write_register(BORDER_WAVEFORM, WHITE_BORDER)) {
-      return false;
-    }
     const uint8_t ram_output_settings[] = {0, NORMAL_RAM_OUTPUT};
     if (!_write_register(DISPLAY_UPDATE_CONTROL_1, ram_output_settings,
                          sizeof(ram_output_settings))) {

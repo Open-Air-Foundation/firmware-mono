@@ -40,6 +40,7 @@ public:
   bool refresh_full(const uint8_t *pixels, size_t size) override;
   bool refresh_fast(const uint8_t *pixels, size_t size) override;
   bool refresh_partial(Region region, const uint8_t *pixels, size_t size) override;
+  void set_border(Border border) override;
   bool deep_sleep() override;
 
 private:
@@ -78,6 +79,7 @@ private:
 
   Config _config;
   spi_device_handle_t _spi = nullptr;
+  Border _border = Border::White;
   uint8_t *_tx = nullptr;
   size_t _chunk_size = 0;
   bool _has_basemap = false;
