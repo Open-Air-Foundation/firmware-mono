@@ -51,7 +51,8 @@ enum class Item : uint8_t {
   Display,
   Maintenance,
   Back,
-  Theme, // Light or Dark
+  Theme,  // Light or Dark
+  Layout, // Full or Simple, after a Confirm page
   Frontlight,
   LedMode,       // what the LED bar shows: Off, CO2, PM2.5 or GO IAQS
   LedBrightness, // LED bar brightness
@@ -90,12 +91,13 @@ struct Result {
 // Settings at Exit; Hold goes back to Summary with a full refresh.
 // Settings: left and right scroll the carousel and wrap around. Middle on
 // Exit returns Home, on a group opens it at Back, on Back returns to the main
-// items at that group, on Touch test opens it, on Reset settings opens its
-// Confirm page, and on a setting steps it to its next value. Hold returns
-// Home.
+// items at that group, on Touch test opens it, on Reset settings or Layout
+// opens its Confirm page, and on a setting steps it to its next value. Hold
+// returns Home.
 // Touch test: each pad input counts a touch; Hold returns to Settings.
 // Confirm: left chooses No, right Yes; middle applies the choice and returns
-// to Settings; Hold returns Home.
+// to Settings; Hold returns Home. Yes on Layout switches it and asks for a
+// fast refresh.
 Result handle(State &state, Input input);
 
 // Whether a Home view is in the scroll order: Score only while the LED bar
@@ -147,8 +149,8 @@ const char *item_name(Item item);
 const char *item_value(Item item, const SettingsData &settings);
 
 // Question and detail line of the Confirm page for item.
-const char *confirm_question(Item item);
-const char *confirm_detail(Item item);
+const char *confirm_question(Item item, const SettingsData &settings);
+const char *confirm_detail(Item item, const SettingsData &settings);
 
 // Index of minutes in PLOT_SPAN_MINUTES; 0 when it is not a choice.
 int plot_span_index(int minutes);

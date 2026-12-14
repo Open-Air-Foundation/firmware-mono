@@ -526,3 +526,47 @@ TEST_CASE_METHOD(EventQueueFixture, "The Score screen fills the scale cell of th
   CHECK(draw(4) < 60);
   CHECK(draw(-1) < 60);
 }
+
+TEST_CASE_METHOD(EventQueueFixture, "The Simple layout leaves the main Settings title out",
+                 "[oneopenair][display_service]") {
+  auto title_ink = [&](DisplayLayout layout) {
+    RecordingPanel panel;
+    DisplayService service;
+    REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    UIManager ui;
+    SettingsData settings;
+    settings.display_layout = layout;
+    ui.set_settings(settings);
+    ui.handle_touch({TouchPad::Select, TouchAction::ShortPress}); // Settings
+    service.update(ui.build_update({}, 0, ui_model::Redraw::Fast));
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    return black_in(panel, 4, 2, 70, 14);
+  };
+  CHECK(title_ink(DisplayLayout::Full) > 50);
+  CHECK(title_ink(DisplayLayout::Simple) == 0);
+}
+
+TEST_CASE_METHOD(EventQueueFixture, "The Simple glance draws the face of the level",
+                 "[oneopenair][display_service]") {
+  auto face_ink = [&](int co2) {
+    RecordingPanel panel;
+    DisplayService service;
+    REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    UIManager ui;
+    SettingsData settings;
+    settings.display_layout = DisplayLayout::Simple;
+    ui.set_settings(settings);
+    ui.handle_touch({TouchPad::Right, TouchAction::Pressed}); // CO2 glance
+    Measures readings{};
+    if (co2 >= 0) {
+      readings.co2 = CO2Data{co2};
+    }
+    service.update(ui.build_update(readings, 0, ui_model::Redraw::Fast));
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    return black_in(panel, 4, 28, 80, 80);
+  };
+  CHECK(face_ink(700) > 300);
+  CHECK(face_ink(-1) == 0); // no face without a reading
+}

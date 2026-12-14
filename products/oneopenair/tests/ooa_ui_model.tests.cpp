@@ -85,7 +85,7 @@ TEST_CASE("Settings: groups open at Back and Back returns to the group's item",
   CHECK(state.group == Group::Display);
   CHECK(ui_model::item_at(state.group, state.item) == Item::Back);
   CHECK(std::string(ui_model::group_name(state.group)) == "Display");
-  CHECK(ui_model::item_count(Group::Display) == 9);
+  CHECK(ui_model::item_count(Group::Display) == 10);
 
   ui_model::handle(state, Input::Middle);
   CHECK(state.group == Group::Main);
@@ -366,4 +366,45 @@ TEST_CASE("The GO IAQS score takes the Summary column of the better reading",
   // A tie keeps the previous column, else PM2.5.
   CHECK(ui_model::goiaqs_summary_slot(GoIaqs{7, 7, 6}, ui_model::SLOT_CO2) == ui_model::SLOT_CO2);
   CHECK(ui_model::goiaqs_summary_slot(GoIaqs{7, 7, 6}, ui_model::SLOT_NONE) == ui_model::SLOT_PM25);
+}
+
+TEST_CASE("Display: Layout asks first and switches only on Yes", "[oneopenair][ui_model]") {
+  using ui_model::Item;
+  ui_model::State state;
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  ui_model::handle(state, Input::Middle); // Display
+  while (ui_model::item_at(state.group, state.item) != Item::Layout) {
+    ui_model::handle(state, Input::Right);
+  }
+  CHECK(std::string(ui_model::item_value(Item::Layout, state.settings)) == "Full");
+
+  ui_model::Result result = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == ui_model::Page::Confirm);
+  CHECK(state.confirm_item == Item::Layout);
+  CHECK_FALSE(state.confirm_yes);
+  CHECK(result.redraw == Redraw::Fast);
+  CHECK(std::string(ui_model::confirm_question(Item::Layout, state.settings)) ==
+        "Switch to Simple layout?");
+  CHECK(std::string(ui_model::confirm_detail(Item::Layout, state.settings)) ==
+        "Less text, larger figures.");
+
+  // No keeps the layout.
+  result = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == ui_model::Page::Settings);
+  CHECK_FALSE(result.settings_changed);
+  CHECK(state.settings.display_layout == DisplayLayout::Full);
+
+  // Yes switches it and asks for a fast refresh.
+  ui_model::handle(state, Input::Middle);
+  ui_model::handle(state, Input::Right);
+  result = ui_model::handle(state, Input::Middle);
+  CHECK(state.page == ui_model::Page::Settings);
+  CHECK(result.settings_changed);
+  CHECK_FALSE(result.reset_settings);
+  CHECK(result.redraw == Redraw::Fast);
+  CHECK(state.settings.display_layout == DisplayLayout::Simple);
+  CHECK(std::string(ui_model::item_value(Item::Layout, state.settings)) == "Simple");
+  CHECK(std::string(ui_model::confirm_question(Item::Layout, state.settings)) ==
+        "Switch to Full layout?");
 }

@@ -52,25 +52,30 @@ Screen screen_for(ui_model::View view) {
   return Screen::Summary;
 }
 
-const char *level_name(ui_model::View view, const Measures &readings) {
+// Level name and face of the CO2 or PM2.5 glance view; none for an invalid
+// reading. The faces follow the categories in order, the best first.
+GlanceData make_glance(ui_model::View view, const Measures &readings) {
+  GlanceData glance;
   switch (view) {
   case ui_model::View::Co2:
     if (readings.co2.is_valid()) {
       const auto category = air_quality::co2_to_category(readings.co2.co2);
-      return ui_model::level_name(category);
+      glance.level = ui_model::level_name(category);
+      glance.face = static_cast<int>(category) - 1;
     }
     break;
   case ui_model::View::Pm25:
     if (readings.pm_a.is_pm_25_valid()) {
       const int aqi = air_quality::pm25_to_us_aqi(readings.pm_a.pm_25);
       const auto category = air_quality::us_aqi_to_category(aqi);
-      return ui_model::level_name(category);
+      glance.level = ui_model::level_name(category);
+      glance.face = static_cast<int>(category) - 1;
     }
     break;
   default:
     break;
   }
-  return "";
+  return glance;
 }
 
 float to_fahrenheit(float celsius) { return celsius * 9.0f / 5.0f + 32.0f; }
@@ -91,8 +96,8 @@ TouchTestData make_touch_test(const ui_model::State &state) {
 
 ConfirmData make_confirm(const ui_model::State &state) {
   return {ui_model::group_name(state.group), ui_model::item_name(state.confirm_item),
-          ui_model::confirm_question(state.confirm_item),
-          ui_model::confirm_detail(state.confirm_item), state.confirm_yes};
+          ui_model::confirm_question(state.confirm_item, state.settings),
+          ui_model::confirm_detail(state.confirm_item, state.settings), state.confirm_yes};
 }
 
 SettingsCarousel make_carousel(const ui_model::State &state) {
@@ -311,6 +316,7 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   values.style.fahrenheit = settings.temperature_unit == TemperatureUnit::Fahrenheit;
   values.style.us_aqi = settings.pm_standard == PmStandard::UsAqi;
   values.style.dark = settings.display_theme == DisplayTheme::Dark;
+  values.style.simple = settings.display_layout == DisplayLayout::Simple;
   if (_state.page == ui_model::Page::Settings) {
     values.screen = Screen::Settings;
   } else if (_state.page == ui_model::Page::TouchTest) {
@@ -324,7 +330,7 @@ DisplayUpdate UIManager::build_update(const Measures &raw_readings, uint64_t now
   switch (values.screen) {
   case Screen::Co2Glance:
   case Screen::Pm25Glance:
-    values.data = GlanceData{level_name(_state.view, values.readings)};
+    values.data = make_glance(_state.view, values.readings);
     break;
   case Screen::Co2Trend:
     values.data = TrendData{make_plot(Metric::Co2, span)};

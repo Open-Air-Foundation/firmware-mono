@@ -91,6 +91,7 @@ struct ScoreData {
 };
 struct GlanceData {
   const char *level = ""; // air quality level name; a string literal
+  int face = -1;          // Simple layout face, 0 (best) to 5; -1 for none
 };
 struct TrendData {
   Plot plot;
@@ -117,6 +118,7 @@ struct DisplayStyle {
   bool fahrenheit = false; // temperatures in °F, else °C
   bool us_aqi = false;     // PM2.5 as US AQI, else µg/m³
   bool dark = false;       // white ink on black: the frame is inverted after drawing
+  bool simple = false;     // Simple layout: fewer labels, larger figures
 };
 
 // What a screen shows.

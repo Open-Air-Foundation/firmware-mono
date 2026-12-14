@@ -27,9 +27,9 @@ constexpr std::array<LedMode, 4> LED_MODE_ORDER{LedMode::Off, LedMode::Co2, LedM
                                                 LedMode::Iaqs};
 
 constexpr std::array<Item, 3> MAIN_ITEMS{Item::Exit, Item::Display, Item::Maintenance};
-constexpr std::array<Item, 9> DISPLAY_ITEMS{Item::Back,    Item::Theme,         Item::Frontlight,
-                                            Item::LedMode, Item::LedBrightness, Item::TempUnit,
-                                            Item::PmUnit,  Item::Refresh,       Item::PlotSpan};
+constexpr std::array<Item, 10> DISPLAY_ITEMS{
+    Item::Back,          Item::Theme,    Item::Layout, Item::Frontlight, Item::LedMode,
+    Item::LedBrightness, Item::TempUnit, Item::PmUnit, Item::Refresh,    Item::PlotSpan};
 constexpr std::array<Item, 3> MAINTENANCE_ITEMS{Item::Back, Item::TouchTest, Item::ResetSettings};
 
 template <size_t N> int index_of(const std::array<Item, N> &items, Item item) {
@@ -157,7 +157,16 @@ Result handle_confirm(State &state, Input input) {
   }
   state.page = Page::Settings;
   Result r{Redraw::Fast};
-  r.reset_settings = state.confirm_yes && state.confirm_item == Item::ResetSettings;
+  if (!state.confirm_yes) {
+    return r;
+  }
+  if (state.confirm_item == Item::ResetSettings) {
+    r.reset_settings = true;
+  } else if (state.confirm_item == Item::Layout) {
+    DisplayLayout &layout = state.settings.display_layout;
+    layout = layout == DisplayLayout::Simple ? DisplayLayout::Full : DisplayLayout::Simple;
+    r.settings_changed = true;
+  }
   return r;
 }
 
@@ -199,8 +208,9 @@ Result handle_settings(State &state, Input input) {
     }
     return {Redraw::Fast};
   case Item::ResetSettings:
+  case Item::Layout:
     state.page = Page::Confirm;
-    state.confirm_item = Item::ResetSettings;
+    state.confirm_item = item_at(state.group, state.item);
     state.confirm_yes = false;
     return {Redraw::Fast};
   case Item::Theme:
@@ -319,18 +329,36 @@ const char *group_name(Group group) {
   return "";
 }
 
-const char *confirm_question(Item item) {
-  return item == Item::ResetSettings ? "Reset settings?" : "";
+const char *confirm_question(Item item, const SettingsData &settings) {
+  const bool simple = settings.display_layout == DisplayLayout::Simple;
+  switch (item) {
+  case Item::ResetSettings:
+    return "Reset settings?";
+  case Item::Layout:
+    return simple ? "Switch to Full layout?" : "Switch to Simple layout?";
+  default:
+    return "";
+  }
 }
 
-const char *confirm_detail(Item item) {
-  return item == Item::ResetSettings ? "Restores every setting to its default." : "";
+const char *confirm_detail(Item item, const SettingsData &settings) {
+  const bool simple = settings.display_layout == DisplayLayout::Simple;
+  switch (item) {
+  case Item::ResetSettings:
+    return "Restores every setting to its default.";
+  case Item::Layout:
+    return simple ? "Names and units on every view." : "Less text, larger figures.";
+  default:
+    return "";
+  }
 }
 
 const char *item_name(Item item) {
   switch (item) {
   case Item::Theme:
     return "Theme";
+  case Item::Layout:
+    return "Layout";
   case Item::Frontlight:
     return "Frontlight";
   case Item::LedMode:
@@ -367,6 +395,8 @@ const char *item_value(Item item, const SettingsData &settings) {
     return choice_name(settings.display_brightness, FRONTLIGHT_LEVELS, FRONTLIGHT_NAMES, "Custom");
   case Item::Theme:
     return settings.display_theme == DisplayTheme::Dark ? "Dark" : "Light";
+  case Item::Layout:
+    return settings.display_layout == DisplayLayout::Simple ? "Simple" : "Full";
   case Item::LedMode:
     return led_mode_name(settings.led_mode);
   case Item::LedBrightness:

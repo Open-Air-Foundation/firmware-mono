@@ -10,9 +10,11 @@
 #include "ooa_home_screen.h"
 
 #include "air_quality.h"
+#include "ooa_faces.h"
 #include "ooa_screen_draw.h"
 #include "ui/ooa_ui_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <variant>
@@ -435,11 +437,277 @@ void format_uptime(char *out, size_t size, uint32_t minutes) {
   }
 }
 
+// Simple layout: fewer labels and larger figures.
+
+// A water drop 7 px wide standing on base, centred on cx.
+void drop_icon(u8g2_t &r, int cx, int base) {
+  u8g2_DrawTriangle(&r, cx, base - 9, cx - 3, base - 4, cx + 4, base - 4);
+  u8g2_DrawDisc(&r, cx, base - 3, 3, U8G2_DRAW_ALL);
+}
+
+// CO2 and PM2.5 as large figures under a small name and unit, a thin rule,
+// then temperature, humidity and pressure with their units and VOC over NOx
+// in small type, spread across one row. A GO IAQS score takes the half of
+// the better reading, which moves to the row in place of VOC and NOx.
+void draw_summary_simple(u8g2_t &r, const DisplayValues &values) {
+  constexpr int NAME_BASE = HOME_TOP + 13;
+  constexpr int FIGURE_BASE = NAME_BASE + 42;
+  constexpr int RULE_Y = FIGURE_BASE + 8;
+  constexpr int DROP_W = 9;
+  constexpr int GAS_LINE_H = 10;
+  const Measures &m = values.readings;
+  const int w = width(r);
+  const int row_base = height(r) - 9;
+  const int half = w / 2;
+  const auto *summary = std::get_if<SummaryData>(&values.data);
+  int slot = ui_model::SLOT_NONE;
+  int score = -1;
+  if (summary != nullptr && summary->iaqs_score >= 0) {
+    slot = summary->iaqs_slot;
+    score = summary->iaqs_score;
+  }
+
+  char co2[16];
+  char pm25[16];
+  format_int(co2, sizeof(co2), m.co2.is_valid(), static_cast<float>(m.co2.co2));
+  format_pm25(pm25, sizeof(pm25), m.pm_a, values.style.us_aqi);
+  const struct {
+    const char *name;
+    const char *unit;
+    const char *value;
+  } figures[2] = {{"CO2", "ppm", co2}, {"PM2.5", pm25_unit(values.style.us_aqi), pm25}};
+  for (int i = 0; i < 2; ++i) {
+    const int x = i == 0 ? 0 : half;
+    const int cx = i == 0 ? half / 2 : half + (w - half) / 2;
+    if (i == slot) {
+      char category[16];
+      iaqs_category(category, sizeof(category), score);
+      u8g2_SetFont(&r, u8g2_font_helvB10_tr);
+      text(r, x + MARGIN, NAME_BASE, category);
+      iaqs_figure(r, cx, FIGURE_BASE, score);
+      continue;
+    }
+    u8g2_SetFont(&r, u8g2_font_helvB10_tr);
+    text(r, x + MARGIN, NAME_BASE, figures[i].name);
+    const int name_w = text_width(r, figures[i].name);
+    u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+    text(r, x + MARGIN + name_w + 4, NAME_BASE, figures[i].unit);
+    u8g2_SetFont(&r, u8g2_font_logisoso38_tn);
+    text_centre(r, cx, FIGURE_BASE, figures[i].value);
+  }
+  u8g2_DrawHLine(&r, MARGIN, RULE_Y, w - 2 * MARGIN);
+
+  char temp[16];
+  char rh[16];
+  char hpa[16];
+  format_temperature(temp, sizeof(temp), m.temp_hum_a, values.style.fahrenheit);
+  format_int(rh, sizeof(rh), m.temp_hum_a.is_hum_valid(), m.temp_hum_a.humidity);
+  format_int(hpa, sizeof(hpa), m.pressure.is_pressure_valid(), m.pressure.pressure);
+  const char *moved = co2;
+  const char *moved_unit = "ppm";
+  if (slot == ui_model::SLOT_PM25) {
+    moved = pm25;
+    moved_unit = pm25_unit(values.style.us_aqi);
+  }
+  const struct {
+    const char *value;
+    const char *unit;
+    bool drop;
+  } items[4] = {
+      {temp, temperature_unit(values.style.fahrenheit), false},
+      {rh, "%", true},
+      {hpa, "hPa", false},
+      {moved, moved_unit, false},
+  };
+  int item_count = 3;
+  if (slot != ui_model::SLOT_NONE) {
+    item_count = 4;
+  }
+  int widths[4] = {};
+  int total = 0;
+  for (int i = 0; i < item_count; ++i) {
+    u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+    widths[i] = text_width(r, items[i].unit) + 1;
+    u8g2_SetFont(&r, u8g2_font_logisoso16_tr);
+    widths[i] += text_width(r, items[i].value);
+    if (items[i].drop) {
+      widths[i] += DROP_W;
+    }
+    total += widths[i];
+  }
+
+  // VOC over NOx: names left, values right-aligned so the digits line up.
+  char voc[16];
+  char nox[16];
+  format_int(voc, sizeof(voc), m.tvoc_nox.is_tvoc_index_valid(),
+             static_cast<float>(m.tvoc_nox.tvoc_index));
+  format_int(nox, sizeof(nox), m.tvoc_nox.is_nox_index_valid(),
+             static_cast<float>(m.tvoc_nox.nox_index));
+  int gas_w = 0;
+  if (slot == ui_model::SLOT_NONE) {
+    u8g2_SetFont(&r, u8g2_font_helvR08_tr);
+    const int name_w = std::max(text_width(r, "VOC"), text_width(r, "NOx"));
+    u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+    gas_w = name_w + 4 + std::max(text_width(r, voc), text_width(r, nox));
+    total += gas_w;
+  }
+
+  // Four groups either way: three gaps.
+  const int gap = (w - 2 * MARGIN - total) / 3;
+  int x = MARGIN;
+  for (int i = 0; i < item_count; ++i) {
+    int item_x = x;
+    if (items[i].drop) {
+      drop_icon(r, item_x + 3, row_base);
+      item_x += DROP_W;
+    }
+    u8g2_SetFont(&r, u8g2_font_logisoso16_tr);
+    text(r, item_x, row_base, items[i].value);
+    item_x += text_width(r, items[i].value) + 1;
+    u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+    text(r, item_x, row_base, items[i].unit);
+    x += widths[i] + gap;
+  }
+  if (slot != ui_model::SLOT_NONE) {
+    return;
+  }
+  const int gas_x = w - MARGIN - gas_w;
+  u8g2_SetFont(&r, u8g2_font_helvR08_tr);
+  text(r, gas_x, row_base - GAS_LINE_H, "VOC");
+  text(r, gas_x, row_base, "NOx");
+  u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+  text_right(r, w - MARGIN, row_base - GAS_LINE_H, voc);
+  text_right(r, w - MARGIN, row_base, nox);
+}
+
+// The score in 58 px with "/10", its category and letter, the three bands
+// as a bar with a marker over the score, and the pollutants behind it.
+void draw_score_simple(u8g2_t &r, const DisplayValues &values) {
+  constexpr int NUM_BASE = 76;
+  constexpr int RIGHT_X = 100;
+  constexpr int BAR_Y = 86;
+  constexpr int BAR_H = 8;
+  constexpr int BAND_GAP = 4;
+  constexpr int BAND_UNITS[3] = {3, 4, 4};
+  constexpr const char *BAND_NAMES[3] = {"Good", "Moderate", "Unhealthy"};
+  const auto *data = std::get_if<ScoreData>(&values.data);
+  const ScoreData empty;
+  const ScoreData &score_data = data != nullptr ? *data : empty;
+  const int score = score_data.score;
+  const int w = width(r);
+
+  char value[12] = "-";
+  if (score >= 0) {
+    std::snprintf(value, sizeof(value), "%d", score);
+  }
+  u8g2_SetFont(&r, u8g2_font_logisoso58_tn);
+  text(r, MARGIN, NUM_BASE, value);
+  const int value_w = text_width(r, value);
+  u8g2_SetFont(&r, u8g2_font_helvB10_tr);
+  text(r, MARGIN + value_w + 4, NUM_BASE, "/10");
+
+  u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+  text(r, RIGHT_X, 30, "GO IAQS SCORE");
+  if (score >= 0) {
+    char category[16];
+    iaqs_category(category, sizeof(category), score);
+    char line[24];
+    std::snprintf(line, sizeof(line), "%s (%c)", category, iaqs_letter(score));
+    u8g2_SetFont(&r, u8g2_font_helvB14_tf);
+    text(r, RIGHT_X, 56, line);
+  } else {
+    u8g2_SetFont(&r, u8g2_font_helvB10_tr);
+    text(r, RIGHT_X, 52, "Waiting for data");
+  }
+
+  // One unit per score value, 10 at the left: Good outlined, Moderate
+  // filled, Unhealthy hatched.
+  const int unit = (w - 2 * MARGIN - 2 * BAND_GAP) / 11;
+  int x = MARGIN;
+  u8g2_SetFont(&r, u8g2_font_helvR08_tr);
+  for (int b = 0; b < 3; ++b) {
+    const int band_w = BAND_UNITS[b] * unit;
+    if (b == 1) {
+      u8g2_DrawBox(&r, x, BAR_Y, band_w, BAR_H);
+    } else {
+      u8g2_DrawFrame(&r, x, BAR_Y, band_w, BAR_H);
+    }
+    if (b == 2) {
+      for (int yy = BAR_Y + 1; yy < BAR_Y + BAR_H - 1; ++yy) {
+        for (int xx = x + 1; xx < x + band_w - 1; ++xx) {
+          if ((xx + yy) % 4 == 0) {
+            u8g2_DrawPixel(&r, xx, yy);
+          }
+        }
+      }
+    }
+    text_centre(r, x + band_w / 2, BAR_Y + BAR_H + 10, BAND_NAMES[b]);
+    x += band_w + BAND_GAP;
+  }
+  if (score >= 0) {
+    const int marker_x = MARGIN + (10 - score) * unit + score_band(score) * BAND_GAP + unit / 2;
+    u8g2_DrawTriangle(&r, marker_x - 5, BAR_Y - 7, marker_x + 6, BAR_Y - 7, marker_x, BAR_Y - 1);
+  }
+
+  char cause[40] = "Main cause: -";
+  if (score >= 0) {
+    std::snprintf(cause, sizeof(cause), "Main cause: %s",
+                  dominant_names(score_data.pm25, score_data.co2));
+  }
+  u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+  text(r, MARGIN, height(r) - 4, cause);
+}
+
+// The face of the level at the left, the name and unit above the figure in
+// 50 px (38 px when it does not fit) on the right.
+void draw_glance_simple(u8g2_t &r, const DisplayValues &values) {
+  constexpr int FIT_MARGIN = 6; // Logisoso glyphs reach past their advance width
+  const int w = width(r);
+  const int face_cy = HOME_TOP + (height(r) - HOME_TOP) / 2;
+  const int area_x = MARGIN + faces::FACE_SIZE + 6;
+  const int area_w = w - MARGIN - area_x;
+  const int area_cx = area_x + area_w / 2;
+  const int name_base = HOME_TOP + 22;
+  const int value_base = face_cy + 34;
+  const Measures &m = values.readings;
+  const bool co2 = values.screen == Screen::Co2Glance;
+  const char *label = co2 ? "CO2" : "PM2.5";
+  const char *unit = co2 ? "ppm" : pm25_unit(values.style.us_aqi);
+  char value[16];
+  if (co2) {
+    format_int(value, sizeof(value), m.co2.is_valid(), static_cast<float>(m.co2.co2));
+  } else {
+    format_pm25(value, sizeof(value), m.pm_a, values.style.us_aqi);
+  }
+
+  u8g2_SetFont(&r, u8g2_font_logisoso16_tr);
+  const int label_w = text_width(r, label);
+  u8g2_SetFont(&r, u8g2_font_helvB08_tf);
+  const int label_x = area_cx - (label_w + 4 + text_width(r, unit)) / 2;
+  text(r, label_x + label_w + 4, name_base, unit);
+  u8g2_SetFont(&r, u8g2_font_logisoso16_tr);
+  text(r, label_x, name_base, label);
+
+  const auto *glance = std::get_if<GlanceData>(&values.data);
+  if (glance != nullptr) {
+    faces::draw_face(r, MARGIN + faces::FACE_SIZE / 2, face_cy, glance->face);
+  }
+  u8g2_SetFont(&r, u8g2_font_logisoso50_tn);
+  if (text_width(r, value) + FIT_MARGIN > area_w) {
+    u8g2_SetFont(&r, u8g2_font_logisoso38_tn);
+  }
+  text_centre(r, area_cx, value_base, value);
+}
+
 } // namespace
 
 void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values) {
   begin(renderer);
   view_marks(renderer, values);
+  if (values.style.simple) {
+    draw_summary_simple(renderer, values);
+    return;
+  }
   const Measures &m = values.readings;
   char co2[16];
   char pm25[16];
@@ -480,6 +748,10 @@ void draw_score_screen(u8g2_t &renderer, const DisplayValues &values) {
   constexpr int FOOT_BASE = 116;
   begin(renderer);
   view_marks(renderer, values);
+  if (values.style.simple) {
+    draw_score_simple(renderer, values);
+    return;
+  }
   const auto *data = std::get_if<ScoreData>(&values.data);
   const ScoreData empty;
   const ScoreData &score_data = data != nullptr ? *data : empty;
@@ -573,6 +845,10 @@ void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
   constexpr int LABEL_BASE = 58; // name top level with the top of a 58 px figure
   begin(renderer);
   view_marks(renderer, values);
+  if (values.style.simple) {
+    draw_glance_simple(renderer, values);
+    return;
+  }
   const Measures &m = values.readings;
   const bool co2 = values.screen == Screen::Co2Glance;
   const char *label = co2 ? "CO2" : "PM2.5";

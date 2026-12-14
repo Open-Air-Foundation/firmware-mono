@@ -491,6 +491,7 @@ TEST_CASE_METHOD(EventQueueFixture, "OneOpenAir loads settings at start and save
   touch(TouchPad::Select, TouchAction::ShortPress);
   touch(TouchPad::Right, TouchAction::Pressed);
   touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Right, TouchAction::Pressed);
   touch(TouchPad::Select, TouchAction::ShortPress);
   CHECK(store.commit_count == 1);
   int saved = 0;

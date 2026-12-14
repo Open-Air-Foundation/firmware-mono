@@ -2,9 +2,10 @@
 
 The LED bar shows the air quality of the LED mode chosen in
 [Settings](display.md#settings): CO₂, PM2.5 or GO IAQS, or nothing when it is
-Off. The orchestrator builds the bar from its latest readings after each
-sensor event, at startup and after a settings change, and passes it to the
-LED service with the saved brightness. [Orchestrator](orchestrator.md#event-handling)
+Off. The orchestrator builds the bar from the readings the display shows,
+corrected when the display shows corrected values, after each sensor event,
+at startup and after a settings change, and passes it to the LED service
+with the saved brightness. [Orchestrator](orchestrator.md#event-handling)
 
 ## Levels
 
