@@ -14,8 +14,15 @@
 #include "u8g2.h"
 
 // CO2 and PM2.5 side by side, then temperature, humidity, pressure, VOC and
-// NOx in a strip of five cells.
+// NOx in a strip of five cells. With a GO IAQS score the score takes the
+// column of the better reading, which moves to the strip in place of VOC and
+// NOx.
 void draw_summary_screen(u8g2_t &renderer, const DisplayValues &values);
+
+// GO IAQS score with "/10", its letter and category, the 0-10 scale with
+// the score filled and the band names, then the main pollutants and the
+// PM2.5 and CO2 sub-scores.
+void draw_score_screen(u8g2_t &renderer, const DisplayValues &values);
 
 // One reading, large enough to read across the room, with its air quality
 // level in a band at the bottom. values.screen selects CO2 or PM2.5.

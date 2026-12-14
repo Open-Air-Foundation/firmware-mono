@@ -26,6 +26,7 @@ enum class Input : uint8_t { Left, Middle, Right, Hold };
 // Home views, in scroll order.
 enum class View : uint8_t {
   Summary, // CO2 and PM2.5 side by side, the other readings below
+  Score,   // GO IAQS score, shown only while the LED bar shows GO IAQS
   Co2,     // CO2 alone with its air quality level
   Pm25,    // PM2.5 alone with its air quality level
   Co2Trend,
@@ -85,7 +86,7 @@ struct Result {
 };
 
 // Applies one input to the state.
-// Home: left and right step through the views and wrap around; middle opens
+// Home: left and right step through the views shown and wrap around; middle opens
 // Settings at Exit; Hold goes back to Summary with a full refresh.
 // Settings: left and right scroll the carousel and wrap around. Middle on
 // Exit returns Home, on a group opens it at Back, on Back returns to the main
@@ -97,9 +98,35 @@ struct Result {
 // to Settings; Hold returns Home.
 Result handle(State &state, Input input);
 
+// Whether a Home view is in the scroll order: Score only while the LED bar
+// shows GO IAQS, the others always.
+bool view_shown(View view, const SettingsData &settings);
+// Number of views shown, and the position of view among them (from 0).
+int shown_view_count(const SettingsData &settings);
+int view_position(View view, const SettingsData &settings);
+
 // Name of an air quality category, for example "Moderate"; "" for Invalid.
 const char *level_name(air_quality::Co2Category category);
 const char *level_name(air_quality::UsAqiCategory category);
+const char *level_name(air_quality::GoIaqsCategory category);
+
+// GO IAQS sub-scores of the valid PM2.5 and CO2 readings and the overall
+// score; air_quality::INVALID_GOIAQS where missing.
+struct GoIaqs {
+  int pm25 = air_quality::INVALID_GOIAQS;
+  int co2 = air_quality::INVALID_GOIAQS;
+  int score = air_quality::INVALID_GOIAQS;
+};
+GoIaqs goiaqs(const Measures &readings);
+
+// Summary column the GO IAQS score takes: SLOT_CO2 or SLOT_PM25, whichever
+// sub-score is better (a missing one counts as best); on a tie the previous
+// slot, else PM2.5. SLOT_NONE when both are missing. The reading it replaces
+// moves to the strip below.
+inline constexpr int SLOT_NONE = -1;
+inline constexpr int SLOT_CO2 = 0;
+inline constexpr int SLOT_PM25 = 1;
+int goiaqs_summary_slot(const GoIaqs &iaqs, int previous);
 
 // Sensor status for the System view: "All OK", or "Check " and the sensors
 // without a valid reading, for example "Check CO2, PM2.5". VOC counts as

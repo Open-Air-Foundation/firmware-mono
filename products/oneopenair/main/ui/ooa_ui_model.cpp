@@ -64,8 +64,12 @@ const char *led_mode_name(LedMode mode) {
   return "Off";
 }
 
-View step_view(View view, int offset) {
-  const int next = (static_cast<int>(view) + offset + VIEW_COUNT) % VIEW_COUNT;
+// The next view shown offset steps (1 or -1) from view, wrapping around.
+View step_view(View view, int offset, const SettingsData &settings) {
+  int next = static_cast<int>(view);
+  do {
+    next = (next + offset + VIEW_COUNT) % VIEW_COUNT;
+  } while (!view_shown(static_cast<View>(next), settings));
   return static_cast<View>(next);
 }
 
@@ -101,10 +105,10 @@ const char *choice_name(int value, const std::array<int, N> &choices,
 Result handle_home(State &state, Input input) {
   switch (input) {
   case Input::Left:
-    state.view = step_view(state.view, -1);
+    state.view = step_view(state.view, -1, state.settings);
     return {Redraw::Fast};
   case Input::Right:
-    state.view = step_view(state.view, 1);
+    state.view = step_view(state.view, 1, state.settings);
     return {Redraw::Fast};
   case Input::Middle:
     state.page = Page::Settings;
@@ -209,6 +213,9 @@ Result handle_settings(State &state, Input input) {
     break;
   case Item::LedMode:
     s.led_mode = next_led_mode(s.led_mode);
+    if (!view_shown(state.view, s)) {
+      state.view = View::Summary;
+    }
     break;
   case Item::LedBrightness:
     s.led_bar_brightness = next_choice(s.led_bar_brightness, LED_BAR_LEVELS);
@@ -388,6 +395,53 @@ const char *item_value(Item item, const SettingsData &settings) {
   return "";
 }
 
+bool view_shown(View view, const SettingsData &settings) {
+  return view != View::Score || settings.led_mode == LedMode::Iaqs;
+}
+
+int shown_view_count(const SettingsData &settings) {
+  int count = 0;
+  for (int v = 0; v < VIEW_COUNT; ++v) {
+    count += view_shown(static_cast<View>(v), settings) ? 1 : 0;
+  }
+  return count;
+}
+
+int view_position(View view, const SettingsData &settings) {
+  int position = 0;
+  for (int v = 0; v < static_cast<int>(view); ++v) {
+    position += view_shown(static_cast<View>(v), settings) ? 1 : 0;
+  }
+  return position;
+}
+
+GoIaqs goiaqs(const Measures &readings) {
+  GoIaqs iaqs;
+  if (readings.pm_a.is_pm_25_valid()) {
+    iaqs.pm25 = air_quality::pm25_to_goiaqs(readings.pm_a.pm_25);
+  }
+  if (readings.co2.is_valid()) {
+    iaqs.co2 = air_quality::co2_to_goiaqs(readings.co2.co2);
+  }
+  const int subs[] = {iaqs.pm25, iaqs.co2};
+  iaqs.score = air_quality::goiaqs_score(subs, 2);
+  return iaqs;
+}
+
+int goiaqs_summary_slot(const GoIaqs &iaqs, int previous) {
+  constexpr int MISSING = air_quality::INVALID_GOIAQS;
+  if (iaqs.pm25 == MISSING && iaqs.co2 == MISSING) {
+    return SLOT_NONE;
+  }
+  if (iaqs.co2 == MISSING || (iaqs.pm25 != MISSING && iaqs.co2 > iaqs.pm25)) {
+    return SLOT_CO2;
+  }
+  if (iaqs.pm25 == MISSING || iaqs.pm25 > iaqs.co2) {
+    return SLOT_PM25;
+  }
+  return previous != SLOT_NONE ? previous : SLOT_PM25;
+}
+
 int plot_span_index(int minutes) {
   const int index = choice_index(minutes, PLOT_SPAN_MINUTES);
   return index < 0 ? 0 : index;
@@ -409,6 +463,21 @@ const char *level_name(air_quality::Co2Category category) {
   case Co2Category::VeryUnhealthy:
     return "Very unhealthy";
   case Co2Category::Invalid:
+    break;
+  }
+  return "";
+}
+
+const char *level_name(air_quality::GoIaqsCategory category) {
+  using air_quality::GoIaqsCategory;
+  switch (category) {
+  case GoIaqsCategory::Good:
+    return "Good";
+  case GoIaqsCategory::Moderate:
+    return "Moderate";
+  case GoIaqsCategory::Unhealthy:
+    return "Unhealthy";
+  case GoIaqsCategory::Invalid:
     break;
   }
   return "";

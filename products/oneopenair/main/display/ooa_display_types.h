@@ -18,6 +18,7 @@
 
 enum class Screen : uint8_t {
   Summary,    // CO2 and PM2.5 side by side, the other readings below
+  Score,      // GO IAQS score with its scale and sub-scores
   Co2Glance,  // CO2 alone with its air quality level
   Pm25Glance, // PM2.5 alone with its air quality level
   Co2Trend,   // CO2 over the plot span
@@ -76,6 +77,18 @@ struct ConfirmData {
 };
 
 // Data only some screens show, one kind per screen.
+// Summary while the LED bar shows GO IAQS: the score takes the column of the
+// better reading (slot 0 CO2, 1 PM2.5), which moves to the reading strip.
+struct SummaryData {
+  int iaqs_score = -1; // 10 (best) to 0; -1 for none
+  int iaqs_slot = -1;  // -1: no score column
+};
+// The Score view: the overall score and the sub-scores; -1 where missing.
+struct ScoreData {
+  int score = -1;
+  int pm25 = -1;
+  int co2 = -1;
+};
 struct GlanceData {
   const char *level = ""; // air quality level name; a string literal
 };
@@ -96,9 +109,8 @@ struct ViewMarks {
   uint8_t count = 1;
 };
 
-// Summary needs no data beyond the readings: std::monostate.
-using ScreenData = std::variant<std::monostate, GlanceData, TrendData, SystemData, SettingsCarousel,
-                                TouchTestData, ConfirmData>;
+using ScreenData = std::variant<std::monostate, SummaryData, ScoreData, GlanceData, TrendData,
+                                SystemData, SettingsCarousel, TouchTestData, ConfirmData>;
 
 // How every screen presents the readings: the unit choices from the settings.
 struct DisplayStyle {
@@ -113,8 +125,8 @@ struct DisplayValues {
   Measures readings;
   ViewMarks marks; // Home screens only
   DisplayStyle style;
-  // The data of the glance, trend, System, Settings, Touch test or Confirm
-  // screen.
+  // The data of the Summary, Score, glance, trend, System, Settings, Touch
+  // test or Confirm screen.
   ScreenData data;
 };
 

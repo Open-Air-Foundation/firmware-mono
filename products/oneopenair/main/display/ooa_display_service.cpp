@@ -177,6 +177,9 @@ bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   case Screen::Summary:
     draw_summary_screen(_renderer, values);
     break;
+  case Screen::Score:
+    draw_score_screen(_renderer, values);
+    break;
   case Screen::Co2Glance:
   case Screen::Pm25Glance:
     draw_glance_screen(_renderer, values);

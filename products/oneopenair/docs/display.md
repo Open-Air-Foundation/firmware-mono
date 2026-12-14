@@ -1,11 +1,19 @@
 # Display and UI
 
 The Gen 10 display shows eight Home views of the latest published averages
-and their history. Left and right step through them in this order and wrap
-around.
+and their history, nine while the LED bar shows GO IAQS. Left and right step
+through them in this order and wrap around.
 
 - **Summary.** CO₂ and PM2.5 side by side, then temperature, humidity,
-  pressure, and the VOC and NOx indices in a strip of five cells.
+  pressure, and the VOC and NOx indices in a strip of five cells. While the
+  LED bar shows GO IAQS, the score, its letter and its category take the
+  column of the better reading, which moves to the strip in place of VOC and
+  NOx. A missing reading counts as best, and a tie keeps the previous column.
+- **Score.** Only while the LED bar shows GO IAQS: the GO IAQS score with
+  "/10", its letter and category, the 0–10 scale with the score filled, the
+  pollutants with the lowest sub-score and the PM2.5 and CO₂ sub-scores.
+  Choosing another LED mode while Score is open returns Home to Summary.
+  [GO IAQS](../../../components/airgradient-common/README.md#corrections-and-air-quality)
 - **CO₂ and PM2.5 glance.** One reading in large digits, with its air
   quality level in a band at the bottom: the CO₂ category, or the US AQI
   category of PM2.5, from the shared air quality functions.
@@ -39,16 +47,18 @@ unavailable. [Sensor producer](sensor_producer.md) ·
    returns a
    `DisplayUpdate` by value: the `DisplayValues` snapshot of what to draw and
    the `RefreshRequest` of how and when to draw it. The screen data is a
-   `std::variant` holding one kind: the level name of a glance screen, the plot
-   of a trend screen, the device details and uptime of the System screen, or
-   the Settings carousel; Summary holds none.
+   `std::variant` holding one kind: the GO IAQS score and its column on
+   Summary, the score and sub-scores of the Score screen, the level name of a
+   glance screen, the plot of a trend screen, the device details and uptime
+   of the System screen, or the Settings carousel.
    [UI manager](../main/ui/ooa_ui_manager.cpp) · [Display types](../main/display/ooa_display_types.h)
 2. The orchestrator submits the update to `DisplayService::update()`.
    The worker copies the latest pending snapshot under a mutex, then releases
    the mutex before drawing. Updates received during a transfer are eligible
    for the next frame. [Display service](../main/display/ooa_display_service.cpp)
 3. The worker clears its framebuffer and calls the screen's drawing
-   function: `draw_summary_screen()`, `draw_glance_screen()`,
+   function: `draw_summary_screen()`, `draw_score_screen()`,
+   `draw_glance_screen()`,
    `draw_trend_screen()`, `draw_system_screen()` or
    `draw_settings_screen()`. It borrows
    the u8g2 renderer and draws the labels, units and values. The service

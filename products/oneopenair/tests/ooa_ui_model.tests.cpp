@@ -307,3 +307,63 @@ TEST_CASE("Settings: LED bar and LED brightness step through their choices",
   CHECK(std::string(ui_model::item_value(Item::LedBrightness, state.settings)) == "Custom");
   CHECK(step(Item::LedBrightness) == "Med");
 }
+
+TEST_CASE("Home: Score is shown only while the LED bar shows GO IAQS", "[oneopenair][ui_model]") {
+  ui_model::State state;
+  CHECK_FALSE(ui_model::view_shown(View::Score, state.settings));
+  CHECK(ui_model::shown_view_count(state.settings) == ui_model::VIEW_COUNT - 1);
+  ui_model::handle(state, Input::Right);
+  CHECK(state.view == View::Co2);
+  CHECK(ui_model::view_position(View::Co2, state.settings) == 1);
+
+  state.settings.led_mode = LedMode::Iaqs;
+  CHECK(ui_model::shown_view_count(state.settings) == ui_model::VIEW_COUNT);
+  CHECK(ui_model::view_position(View::Co2, state.settings) == 2);
+  ui_model::handle(state, Input::Left);
+  CHECK(state.view == View::Score);
+  ui_model::handle(state, Input::Left);
+  CHECK(state.view == View::Summary);
+
+  // Changing the LED mode away from GO IAQS leaves the Score view.
+  ui_model::handle(state, Input::Right);
+  REQUIRE(state.view == View::Score);
+  ui_model::handle(state, Input::Middle);
+  state.group = ui_model::Group::Display;
+  while (ui_model::item_at(state.group, state.item) != ui_model::Item::LedMode) {
+    ui_model::handle(state, Input::Right);
+  }
+  ui_model::handle(state, Input::Middle);
+  CHECK(state.settings.led_mode == LedMode::Off);
+  CHECK(state.view == View::Summary);
+}
+
+TEST_CASE("GO IAQS scores come from the valid readings", "[oneopenair][ui_model]") {
+  Measures m{};
+  ui_model::GoIaqs iaqs = ui_model::goiaqs(m);
+  CHECK(iaqs.score == air_quality::INVALID_GOIAQS);
+  m.co2 = CO2Data{1100};
+  m.pm_a.pm_25 = 5.0f;
+  iaqs = ui_model::goiaqs(m);
+  CHECK(iaqs.co2 == 6);
+  CHECK(iaqs.pm25 == 9);
+  CHECK(iaqs.score == 6);
+  CHECK(std::string(ui_model::level_name(air_quality::goiaqs_to_category(6))) == "Moderate");
+}
+
+TEST_CASE("The GO IAQS score takes the Summary column of the better reading",
+          "[oneopenair][ui_model]") {
+  using ui_model::GoIaqs;
+  constexpr int NONE = air_quality::INVALID_GOIAQS;
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{NONE, NONE, NONE}, ui_model::SLOT_CO2) ==
+        ui_model::SLOT_NONE);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{9, 6, 6}, ui_model::SLOT_NONE) == ui_model::SLOT_PM25);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{5, 8, 5}, ui_model::SLOT_NONE) == ui_model::SLOT_CO2);
+  // A missing reading counts as best: the score takes its column.
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{NONE, 8, 8}, ui_model::SLOT_NONE) ==
+        ui_model::SLOT_PM25);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{8, NONE, 8}, ui_model::SLOT_NONE) ==
+        ui_model::SLOT_CO2);
+  // A tie keeps the previous column, else PM2.5.
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{7, 7, 6}, ui_model::SLOT_CO2) == ui_model::SLOT_CO2);
+  CHECK(ui_model::goiaqs_summary_slot(GoIaqs{7, 7, 6}, ui_model::SLOT_NONE) == ui_model::SLOT_PM25);
+}

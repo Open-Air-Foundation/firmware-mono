@@ -497,3 +497,21 @@ TEST_CASE_METHOD(EventQueueFixture, "The dark theme inverts the frame and keeps 
   CHECK(panel.is_black(2, 20));
   CHECK_FALSE(panel.is_black(2, 35));
 }
+
+TEST_CASE_METHOD(EventQueueFixture, "The Score screen fills the scale cell of the score",
+                 "[oneopenair][display_service]") {
+  auto draw = [&](int score) {
+    RecordingPanel panel;
+    DisplayService service;
+    REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    DisplayUpdate update{{Screen::Score, {}}, {Refresh::Fast, true}};
+    update.values.data = ScoreData{score, score, score};
+    service.update(update);
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    return black_in(panel, 7, 67, 17, 13); // inside the cell of 10, left of the scale
+  };
+  CHECK(draw(10) > 150);
+  CHECK(draw(4) < 60);
+  CHECK(draw(-1) < 60);
+}
