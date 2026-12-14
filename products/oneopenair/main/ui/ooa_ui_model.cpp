@@ -85,6 +85,9 @@ template <size_t N> int choice_index(int value, const std::array<int, N> &choice
 
 // The smallest choice above value; the first choice after the largest. The
 // choices are in ascending order.
+// b after a, a after anything else.
+template <typename T> T other(T value, T a, T b) { return value == a ? b : a; }
+
 template <size_t N> int next_choice(int value, const std::array<int, N> &choices) {
   for (const int choice : choices) {
     if (choice > value) {
@@ -164,10 +167,82 @@ Result handle_confirm(State &state, Input input) {
     r.reset_settings = true;
   } else if (state.confirm_item == Item::Layout) {
     DisplayLayout &layout = state.settings.display_layout;
-    layout = layout == DisplayLayout::Simple ? DisplayLayout::Full : DisplayLayout::Simple;
+    layout = other(layout, DisplayLayout::Full, DisplayLayout::Simple);
     r.settings_changed = true;
   }
   return r;
+}
+
+// Opens the group of the centre main item at its first item.
+void open_group(State &state) {
+  Group group = Group::Maintenance;
+  if (item_at(state.group, state.item) == Item::Display) {
+    group = Group::Display;
+  }
+  state.group = group;
+  state.item = 0;
+}
+
+// Returns to the main items, on the item that opened the group.
+void close_group(State &state) {
+  Item opener = Item::Maintenance;
+  if (state.group == Group::Display) {
+    opener = Item::Display;
+  }
+  state.item = index_of(MAIN_ITEMS, opener);
+  state.group = Group::Main;
+}
+
+void open_touch_test(State &state) {
+  state.page = Page::TouchTest;
+  for (int &count : state.touch_counts) {
+    count = 0;
+  }
+}
+
+// Asks about the centre item, with No chosen first.
+void open_confirm(State &state) {
+  state.page = Page::Confirm;
+  state.confirm_item = item_at(state.group, state.item);
+  state.confirm_yes = false;
+}
+
+// Steps a Display item to its next value. A LED mode without the open view
+// returns Home to Summary.
+void step_value(State &state, Item item) {
+  SettingsData &s = state.settings;
+  switch (item) {
+  case Item::Theme:
+    s.display_theme = other(s.display_theme, DisplayTheme::Light, DisplayTheme::Dark);
+    break;
+  case Item::Frontlight:
+    s.display_brightness = next_choice(s.display_brightness, FRONTLIGHT_LEVELS);
+    break;
+  case Item::LedMode:
+    s.led_mode = next_led_mode(s.led_mode);
+    break;
+  case Item::LedBrightness:
+    s.led_bar_brightness = next_choice(s.led_bar_brightness, LED_BAR_LEVELS);
+    break;
+  case Item::TempUnit:
+    s.temperature_unit =
+        other(s.temperature_unit, TemperatureUnit::Celsius, TemperatureUnit::Fahrenheit);
+    break;
+  case Item::PmUnit:
+    s.pm_standard = other(s.pm_standard, PmStandard::ugm3, PmStandard::UsAqi);
+    break;
+  case Item::Refresh:
+    s.display_refresh_interval = next_choice(s.display_refresh_interval, DISPLAY_REFRESH_SECONDS);
+    break;
+  case Item::PlotSpan:
+    s.plot_span = next_choice(s.plot_span, PLOT_SPAN_MINUTES);
+    break;
+  default:
+    return;
+  }
+  if (!view_shown(state.view, s)) {
+    state.view = View::Summary;
+  }
 }
 
 Result handle_settings(State &state, Input input) {
@@ -184,67 +259,33 @@ Result handle_settings(State &state, Input input) {
   case Input::Middle:
     break;
   }
-  SettingsData &s = state.settings;
-  switch (item_at(state.group, state.item)) {
+  const Item item = item_at(state.group, state.item);
+  switch (item) {
   case Item::Exit:
     state.page = Page::Home;
     return {Redraw::Fast};
   case Item::Display:
   case Item::Maintenance:
-    state.group =
-        item_at(state.group, state.item) == Item::Display ? Group::Display : Group::Maintenance;
-    state.item = 0;
+    open_group(state);
     return {Redraw::Fast};
   case Item::Back:
-    // Back lands on the item that opened the group.
-    state.item =
-        index_of(MAIN_ITEMS, state.group == Group::Display ? Item::Display : Item::Maintenance);
-    state.group = Group::Main;
+    close_group(state);
     return {Redraw::Fast};
   case Item::TouchTest:
-    state.page = Page::TouchTest;
-    for (int &count : state.touch_counts) {
-      count = 0;
-    }
+    open_touch_test(state);
     return {Redraw::Fast};
   case Item::ResetSettings:
   case Item::Layout:
-    state.page = Page::Confirm;
-    state.confirm_item = item_at(state.group, state.item);
-    state.confirm_yes = false;
+    open_confirm(state);
     return {Redraw::Fast};
   case Item::Theme:
-    s.display_theme =
-        s.display_theme == DisplayTheme::Dark ? DisplayTheme::Light : DisplayTheme::Dark;
+    step_value(state, item);
     // Every pixel flips; a partial refresh would leave afterimages.
     return {Redraw::Full, true};
-  case Item::Frontlight:
-    s.display_brightness = next_choice(s.display_brightness, FRONTLIGHT_LEVELS);
-    break;
-  case Item::LedMode:
-    s.led_mode = next_led_mode(s.led_mode);
-    if (!view_shown(state.view, s)) {
-      state.view = View::Summary;
-    }
-    break;
-  case Item::LedBrightness:
-    s.led_bar_brightness = next_choice(s.led_bar_brightness, LED_BAR_LEVELS);
-    break;
-  case Item::TempUnit:
-    s.temperature_unit = s.temperature_unit == TemperatureUnit::Celsius
-                             ? TemperatureUnit::Fahrenheit
-                             : TemperatureUnit::Celsius;
-    break;
-  case Item::PmUnit:
-    s.pm_standard = s.pm_standard == PmStandard::ugm3 ? PmStandard::UsAqi : PmStandard::ugm3;
-    break;
-  case Item::Refresh:
-    s.display_refresh_interval = next_choice(s.display_refresh_interval, DISPLAY_REFRESH_SECONDS);
-    break;
-  case Item::PlotSpan:
-    s.plot_span = next_choice(s.plot_span, PLOT_SPAN_MINUTES);
+  default:
     break;
   }
+  step_value(state, item);
   return {Redraw::Partial, true};
 }
 

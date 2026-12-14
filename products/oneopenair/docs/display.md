@@ -242,11 +242,12 @@ labels and larger figures. A layout change asks for a fast refresh.
 - **CO₂ and PM2.5 glance.** A face for the level at the left, one per
   category from the best, and the reading in 50 px, or 38 px when it does
   not fit, under its name and unit.
-- **Settings.** The title is the path in small type ("Settings > Display"),
-  left out on the main carousel; side slots show the item name only; the pad
-  legend shows the symbols only.
+- **Settings, Confirm and Touch test.** The title is the path in small type
+  ("Settings > Display"), left out on the main carousel. On Settings, side
+  slots show the item name only; on Settings and Confirm, the pad legend
+  shows the symbols only.
 
-The trends, System and Touch test look the same in both layouts.
+The trends and System look the same in both layouts.
 [Home layouts](../main/display/screens/ooa_home_screen.cpp) ·
 [Faces](../main/display/screens/ooa_faces.cpp) ·
 [Settings layout](../main/display/screens/ooa_settings_screen.cpp)
