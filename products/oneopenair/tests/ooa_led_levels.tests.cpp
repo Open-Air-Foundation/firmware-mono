@@ -46,6 +46,17 @@ Measures with_pm25(float ugm3) {
   return m;
 }
 
+// Top level: nine pixels from the last one down, purple and red in turn.
+void check_top_level(const led_levels::Frame &frame) {
+  const Rgb purple = air_quality::category_to_rgb(air_quality::UsAqiCategory::VeryUnhealthy);
+  const Rgb red = air_quality::category_to_rgb(air_quality::UsAqiCategory::Unhealthy);
+  for (size_t i = 0; i < frame.size(); ++i) {
+    const size_t from_end = frame.size() - 1 - i;
+    const Rgb want = from_end >= 9 ? Rgb{} : (from_end % 2 == 0 ? purple : red);
+    CHECK(same(frame[i], want));
+  }
+}
+
 } // namespace
 
 TEST_CASE("LED levels follow the LED bar scale", "[oneopenair][led_levels]") {
@@ -74,10 +85,8 @@ TEST_CASE("LED levels follow the LED bar scale", "[oneopenair][led_levels]") {
 TEST_CASE("CO2 mode lights one pixel per level in the category color", "[oneopenair][led_levels]") {
   const auto frame = led_levels::frame(LedMode::Co2, with_co2(1100));
   CHECK(lit_from_end(frame, air_quality::category_to_rgb(air_quality::Co2Category::NotIdeal)) == 4);
-  // Above the last limit the bar stops at nine pixels.
-  const auto high = led_levels::frame(LedMode::Co2, with_co2(4000));
-  CHECK(lit_from_end(high, air_quality::category_to_rgb(air_quality::Co2Category::VeryUnhealthy)) ==
-        9);
+  // Above the last limit nine pixels light purple and red in turn.
+  check_top_level(led_levels::frame(LedMode::Co2, with_co2(4000)));
 }
 
 TEST_CASE("PM2.5 mode lights one pixel per level in the US AQI category color",
@@ -85,9 +94,10 @@ TEST_CASE("PM2.5 mode lights one pixel per level in the US AQI category color",
   const auto frame = led_levels::frame(LedMode::Pm, with_pm25(12.0f));
   CHECK(lit_from_end(frame, air_quality::category_to_rgb(air_quality::UsAqiCategory::Moderate)) ==
         3);
-  const auto hazardous = led_levels::frame(LedMode::Pm, with_pm25(300.0f));
-  CHECK(lit_from_end(hazardous,
-                     air_quality::category_to_rgb(air_quality::UsAqiCategory::Hazardous)) == 9);
+  const auto very_unhealthy = led_levels::frame(LedMode::Pm, with_pm25(200.0f));
+  CHECK(lit_from_end(very_unhealthy, air_quality::category_to_rgb(
+                                         air_quality::UsAqiCategory::VeryUnhealthy)) == 9);
+  check_top_level(led_levels::frame(LedMode::Pm, with_pm25(300.0f)));
 }
 
 TEST_CASE("GO IAQS mode lights eleven minus the score", "[oneopenair][led_levels]") {

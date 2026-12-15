@@ -26,6 +26,8 @@ down. [LED levels](../main/led/ooa_led_levels.cpp)
 | PM2.5 up to (µg/m³) | 5 | 9 | 20 | 35.4 | 45 | 55.4 | 100 | 125.4 | 225.4 | above |
 
 The colors and the GO IAQS score come from the shared air quality functions.
+The top level (CO₂ above 3000 ppm, PM2.5 above 225.4 µg/m³) lights nine
+pixels purple and red in turn, as on ONE Gen 9.
 The bar is dark while the mode has no valid reading; GO IAQS needs CO₂ or
 PM2.5. [Air quality](../../../components/airgradient-common/README.md#corrections-and-air-quality)
 
