@@ -521,10 +521,10 @@ TEST_CASE("Unhealthy rises report each metric once as it turns unhealthy",
           "[oneopenair][ui_model]") {
   ui_model::UnhealthyLevels levels;
   Measures m{};
-  m.co2 = CO2Data{1500};
-  m.pm_a.pm_25 = 50.0f; // US AQI 137: sensitive groups
+  m.co2 = CO2Data{2000}; // To be avoided
+  m.pm_a.pm_25 = 50.0f;  // US AQI 137: sensitive groups
   CHECK(ui_model::unhealthy_rises(levels, m) == 0);
-  m.co2 = CO2Data{1501};
+  m.co2 = CO2Data{2001}; // Unhealthy
   CHECK(ui_model::unhealthy_rises(levels, m) == ui_model::ALERT_CO2);
   CHECK(ui_model::unhealthy_rises(levels, m) == 0); // still unhealthy: no new rise
   m.pm_a.pm_25 = 60.0f;                             // US AQI 153: unhealthy

@@ -249,8 +249,8 @@ shows the history already collected for it.
 ## Air Quality Alert
 
 With Unhealthy alert On, a CO₂ or PM2.5 reading that turns unhealthy while
-Home is open starts an alert: CO₂ above 1500 ppm, or PM2.5 at US AQI
-Unhealthy or worse, the levels with the unhappy faces. Home switches to
+Home is open starts an alert: CO₂ above 2000 ppm, or PM2.5 at US AQI
+Unhealthy, each the Unhealthy level or worse. Home switches to
 Summary with a fast refresh, and the figure column of that metric blinks,
 inverted and normal in turn, every 0.6 s with partial refreshes. When the
 metric sits in the reading strip because the GO IAQS score took its column,

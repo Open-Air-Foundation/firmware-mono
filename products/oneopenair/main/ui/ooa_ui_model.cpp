@@ -614,7 +614,7 @@ uint8_t unhealthy_rises(UnhealthyLevels &levels, const Measures &readings) {
   uint8_t rises = 0;
   if (readings.co2.is_valid()) {
     const auto category = air_quality::co2_to_category(readings.co2.co2);
-    if (turned_unhealthy(levels.co2, category >= air_quality::Co2Category::ToBeAvoided)) {
+    if (turned_unhealthy(levels.co2, category >= air_quality::Co2Category::Unhealthy)) {
       rises |= ALERT_CO2;
     }
   }

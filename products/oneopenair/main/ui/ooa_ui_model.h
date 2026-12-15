@@ -179,8 +179,8 @@ CalibrationPhase calibration_result(uint8_t co2_cal_result);
 inline constexpr uint8_t ALERT_CO2 = 1u << 0;
 inline constexpr uint8_t ALERT_PM25 = 1u << 1;
 
-// Whether CO2 and PM2.5 were last seen unhealthy: CO2 above 1500 ppm, PM2.5 at
-// US AQI Unhealthy or worse, the first levels with the unhappy faces.
+// Whether CO2 and PM2.5 were last seen unhealthy: CO2 above 2000 ppm and PM2.5
+// at US AQI Unhealthy, each the Unhealthy level or worse.
 struct UnhealthyLevels {
   bool co2 = false;
   bool pm25 = false;
