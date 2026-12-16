@@ -39,7 +39,7 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 |---|---|---|---|---|---|
 | `tracking_interval_seconds` | `"mi"` | `int` | `10` | 1 .. 3600 | Live readings while Wi-Fi is connected or Tracking is recording or paused |
 | `idle_interval_seconds` | `"es_mi"` | `int` | `300` | 300 .. 3600 | Idle readings without a Wi-Fi connection and all measurement logs |
-| `log_measurements` | `"log_m"` | `bool` | `false` | — | Persist raw measurements at the Idle Interval |
+| `log_measurements` | `"log_m"` | `bool` | `true` | — | Persist raw measurements at the Idle Interval |
 | `co2_abc_days` | `"cad"` | `int` | `7` | -1 or 1 .. 200 | Automatic background calibration period. `-1` disables it; positive values are applied as 24 hours per day to supported S12 and SCD41 CO2 sensors. |
 | `tvoc_learning_offset` | `"tlo"` | `int` | `12` | 1 .. 1000 | Sensirion VOC gas-index learning-time offset in whole hours. |
 | `nox_learning_offset` | `"nlo"` | `int` | `12` | 1 .. 1000 | Sensirion NOx gas-index learning-time offset in whole hours. |
@@ -114,7 +114,7 @@ the effective value.
 
 Settings > Operations > Log Measurement, BLE `log_m`, and local HTTP
 `logMeasurements` change the same saved preference. Missing NVS values default
-to Off. Logging always follows the Idle Interval.
+to On, so new units and factory resets record readings; a saved Off is kept. Logging always follows the Idle Interval.
 Disabling it preserves existing files. See
 [Measurement Logging](orchestrator.md#measurement-logging) for activation and
 file lifecycle, and [History](../go_ble_client.md#8-history-characteristic) for

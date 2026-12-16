@@ -926,7 +926,13 @@ struct TestFixture {
   AccelService accel_service;
 
   Orchestrator::Services services;
-  GoSettings settings;
+  // Tests opt in to measurement logging; go_settings.tests.cpp covers the
+  // product default.
+  GoSettings settings = [] {
+    GoSettings s;
+    s.log_measurements = false;
+    return s;
+  }();
 
   // Persistent mock expectations (must outlive individual test scopes)
   std::unique_ptr<trompeloeil::expectation> _exp_time;

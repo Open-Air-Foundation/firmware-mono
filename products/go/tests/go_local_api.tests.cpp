@@ -1497,6 +1497,7 @@ TEST_CASE("Go logging HTTP setting is admitted independently and publishes after
   GoSettings settings;
   settings.idle_interval_seconds = 420;
   settings.tracking_interval_seconds = 30;
+  settings.log_measurements = false;
   fixture.service->publish_config_snapshot(settings);
   fixture.service->set_access(ConfigAccess::ReadWrite);
   CHECK(fixture.service->get_config().log_measurements == false);

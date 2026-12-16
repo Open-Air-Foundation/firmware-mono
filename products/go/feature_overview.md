@@ -102,9 +102,10 @@ This chart data is separate from the persistent route log.
 
 ## Measurement Logging
 
-Enable **Settings → Operations → Log Measurement** to save readings at the
-Idle Interval, even when a route is active or paused. Logging defaults to
-Off. You can also change it over Bluetooth or the local API.
+**Settings → Operations → Log Measurement** saves readings at the Idle
+Interval, even when a route is active or paused. Logging defaults to On, so
+readings taken between interactions can be downloaded later. You can also
+change it over Bluetooth or the local API.
 
 Each file holds up to 1,024 raw readings with timestamps and battery
 percentages, without GPS data. When storage runs low, Go deletes the oldest

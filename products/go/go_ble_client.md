@@ -718,7 +718,7 @@ Read the characteristic to receive the full device configuration.
 | `"idle_int"` | uint | Idle Interval, 300–3600 seconds, default 300. Used while Idle without Wi-Fi connectivity and for all measurement logging. |
 | `"tracking_int"` | uint | Tracking Interval, 1–3600 seconds, default 10. Used while Wi-Fi is connected or during a tracking session, including pauses. |
 | `"wifi"` | bool | Saved Wi-Fi preference; default `false`. Does not report current connection state. |
-| `"log_m"` | bool | Saved raw measurement logging preference; default `false`. Uses `idle_int` in all states. |
+| `"log_m"` | bool | Saved raw measurement logging preference; default `true`. Uses `idle_int` in all states. |
 | `"temp_f"` | bool | `true` = Fahrenheit, `false` = Celsius |
 | `"alt_ft"` | bool | `true` = feet, `false` = meters |
 | `"pm_aqi"` | bool | `true` = US AQI for PM, `false` = raw ug/m3 |
@@ -760,7 +760,7 @@ with unchanged coefficients. Writing this group back selects custom; omit
 
 #### Measurement Logging Preference
 
-`log_m` is a saved toggle, default `false`. When enabled, logging follows
+`log_m` is a saved toggle, default `true`. When enabled, logging follows
 `idle_int` in every state. Tracking transitions and Wi-Fi connection changes
 preserve the current file and the time remaining until the next entry.
 Turning it off preserves existing logs. Older logs may be automatically deleted

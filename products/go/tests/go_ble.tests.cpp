@@ -4358,6 +4358,7 @@ TEST_CASE("BLE logging Config uses a boolean preference without a capability fie
   StorageService storage(*null_cache_ptr, *null_nand_ptr);
   BleService service(nullptr, storage, default_ble_server);
   GoSettings settings;
+  settings.log_measurements = false;
   uint8_t buf[512]{};
   auto size = BleServiceTestAccess::encode_config(service, buf, sizeof(buf), settings);
   auto fields = decode_cbor_map(buf, size);

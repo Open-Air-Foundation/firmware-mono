@@ -1150,15 +1150,15 @@ TEST_CASE("runtime policy separates cadence GPS sleep and correction selection",
   }
 }
 
-TEST_CASE("Logging preference defaults off and persists independently", "[settings][logs]") {
+TEST_CASE("Logging preference defaults on and a saved Off persists", "[settings][logs]") {
   FakeConfigStore store;
   auto settings = load_go_settings(store);
-  CHECK_FALSE(settings.log_measurements);
-  GoSettings enabled = settings;
-  enabled.log_measurements = true;
-  CHECK_FALSE(settings.equals(enabled));
-  REQUIRE(save_go_settings(store, enabled));
-  CHECK(load_go_settings(store).equals(enabled));
+  CHECK(settings.log_measurements);
+  GoSettings disabled = settings;
+  disabled.log_measurements = false;
+  CHECK_FALSE(settings.equals(disabled));
+  REQUIRE(save_go_settings(store, disabled));
+  CHECK(load_go_settings(store).equals(disabled));
   REQUIRE(store.erase("log_m") == ConfigStoreResult::OK);
   CHECK(load_go_settings(store).equals(settings));
 }

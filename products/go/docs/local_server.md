@@ -131,7 +131,7 @@ objects from the same subset. Device behavior fields are:
 | `pinnedChart` | `none`, `pm25`, `co2`, `temperature`, `humidity`, `tvoc`, `nox`, `pressure`, `altitude` | Select the Home chart; default `pm25` |
 | `idleInterval` | Integer 300 .. 3600 | Seconds between Idle readings without a Wi-Fi connection and between measurement log entries in all states, default 300 |
 | `trackingInterval` | Integer 1 .. 3600 | Seconds between live readings while Wi-Fi is connected or during a tracking session, including pauses, default 10 |
-| `logMeasurements` | Boolean | Saved raw measurement logging preference; default `false` |
+| `logMeasurements` | Boolean | Saved raw measurement logging preference; default `true` |
 | `gpsMode` | `off`, `tracking` | Disable GPS or acquire during Recording and Paused |
 | `backLedIndicator` | `aqi`, `co2` | Select the back LED indicator; default `aqi` |
 | `backLedBrightness` | Integer 0 .. 3 | Set back LED brightness: off, dim, mid, or bright |
