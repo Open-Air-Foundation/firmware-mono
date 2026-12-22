@@ -56,6 +56,7 @@
 #include "go_display.h"
 #include "go_led.h"
 #include "go_led_driver.h"
+#include "go_touch_diag_view.h"
 #include "go_power.h"
 #include "go_storage.h"
 #include "go_ulp.h"
@@ -1252,12 +1253,13 @@ static constexpr const char *TOUCH_DIAG_TAG = "TOUCHDIAG";
 // Three FreeRTOS ticks at the project's 100 Hz, so the request is exact.
 static constexpr uint32_t TOUCH_DIAG_PERIOD_MS = 30;
 
-// Gains the run walks through, as DELTA_SENSE codes.  Only 8x, the gain rev
-// 2.0 ships at: on the new enclosure the 16x-against-2x check came out at
-// 6.9, 5.1 and 8.4 where 8.0 was expected, so a peak measured at one gain may
-// not be carried to another and the threshold has to come from 8x itself.
-// List a second gain to bring the multiplier check back.
-static constexpr uint8_t TOUCH_DIAG_GAINS[] = {4}; // 8x
+// The gain is found by the run, not set here.  It starts at 128x, the setting
+// every release up to go-v1.4.0 ships, and halves until a full set of presses
+// fits.  It only ever changes between presses, with hands off and a fresh
+// calibration: an earlier version that ranged with a finger held down settled
+// at 2x and at 16x on the same board.  The numbers reported are measured at
+// the gain that was chosen, never scaled from another one, because 16x against
+// 2x came out at 6.9, 5.1 and 8.4 where 8.0 was expected.
 
 // Press segmentation, quoted at 16x and scaled with the gain.  The idle band
 // at 16x measures about one count and the weakest pad peaks near 50, so 12
@@ -1281,44 +1283,74 @@ static constexpr uint32_t TOUCH_DIAG_IDLE_MS = 2000;
 // then measured against a pressed pad.
 static constexpr uint32_t TOUCH_DIAG_HANDS_CLEAR_MS = 5000;
 
-// Every pad is pressed this many times, round-robin.  One press per pad gave
-// a single number whose pressure nobody controlled; the threshold has to clear
-// the weakest of several, so the run reports the lowest peak as well as the
-// highest.
-static constexpr uint8_t TOUCH_DIAG_PRESSES_PER_PAD = 3;
+// A press still open after this long is not a finger.
+static constexpr uint32_t TOUCH_DIAG_STUCK_MS = 10000;
 
-// Another pad at this share of the pressed pad's peak is called out: at that
-// level a threshold set for one pad also fires on the other.
-static constexpr int TOUCH_DIAG_CROSSTALK_PCT = 40;
+// Give up on a pad that shows nothing for this long.
+static constexpr uint32_t TOUCH_DIAG_NO_PRESS_MS = 45000;
+
+// Failed reads in a row, about 1 s of them, before the chip counts as gone.
+static constexpr uint8_t TOUCH_DIAG_MAX_READ_FAILS = 30;
 
 // The TPL5010 window is ~60 s and nothing else feeds it on this path.
 static constexpr uint32_t TOUCH_DIAG_WDT_FEED_MS = 20000;
 
+// Wait after an e-paper refresh before the next read: two 70 ms sensing
+// cycles, so the first delta read comes from a cycle the panel did not
+// overlap.  At a 30 ms poll one noisy cycle reads two or three times, which
+// is enough to open a press segment.
+static constexpr uint32_t TOUCH_DIAG_PANEL_SETTLE_MS = 150;
+
 namespace {
 
-/// What one pad did during one gain stage.
-struct TouchDiagPad {
-  int peak = 0;                 ///< this pad's own best delta while it was the target
-  int low_peak = 0;             ///< the weakest of those per-press peaks
-  int at_peak[3] = {0, 0, 0};   ///< all three channels at that same instant
-  int worst_other = 0;          ///< highest any other pad reached at any point in the press
-  uint8_t worst_other_pad = 0;
-  int idle_lo = 0;              ///< delta range with nothing touching the pads
-  int idle_hi = 0;
-  uint8_t presses = 0;
-  uint8_t mismatches = 0;       ///< presses where another pad beat this one
-  bool saturated = false;
-  bool noise = false;
+/// The run on the e-paper, for a bench with no serial cable.  show() blocks
+/// until the panel has finished and its controller has switched the analog
+/// supply off again, and it is only called between presses, so no reading is
+/// taken while the panel switches.
+struct TouchDiagScreen {
+  DisplayService *display = nullptr;
+  bool tried = false;
+  bool ready = false;
+  TouchDiagView view;
+
+  /// @p full repaints the whole panel, about 3 s, to clear the ghosting a run
+  /// of partial refreshes leaves behind.
+  void show(TouchDiagView::Page page, bool full = false) {
+    view.page = page;
+    DisplayValues v{};
+    v.screen = Screen::Info;
+    v.touch_diag = &view;
+    if (!tried) {
+      tried = true;
+      ready = display->init(v);
+      if (!ready) {
+        AG_LOGW(TOUCH_DIAG_TAG, "e-paper init failed — results are in the log only");
+      }
+    } else if (ready && full) {
+      display->update_sync(v);
+    } else if (ready && display->update(v, true)) {
+      display->flush();
+    }
+    if (ready) {
+      RTOS::delay_ms(TOUCH_DIAG_PANEL_SETTLE_MS);
+    }
+  }
+
+  void fail(const char *title, const char *hint) {
+    view.error_title = title;
+    view.error_hint = hint;
+    show(TouchDiagView::Page::Error);
+  }
 };
 
-struct TouchDiagStage {
-  uint8_t sense = 0;
-  TouchDiagPad pad[3];
-};
-
-/// Delta a pad has to reach to open a press segment at this gain.
+/// Delta a pad has to reach to open a press segment at this gain.  Never above
+/// the release threshold: whatever that firmware calls a touch, this run must
+/// see too.
 int touch_diag_enter_level(uint8_t sense) {
   const int scaled = TOUCH_DIAG_ENTER_AT_16X * CAP1203::delta_sense_multiplier(sense) / 16;
+  if (scaled > TOUCH_RELEASE_THRESHOLD) {
+    return TOUCH_RELEASE_THRESHOLD;
+  }
   return scaled < TOUCH_DIAG_ENTER_FLOOR ? TOUCH_DIAG_ENTER_FLOOR : scaled;
 }
 
@@ -1373,7 +1405,8 @@ bool touch_diag_calibrate(CAP1203 &touch, const gpio::Hal &hal, uint32_t &last_f
 
 /// What the pads read with nothing on them.  Everything downstream is judged
 /// against this: a threshold is only safe if it clears the band by a margin.
-void touch_diag_idle_band(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &stage,
+/// False if the chip never answered.
+bool touch_diag_idle_band(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &stage,
                           uint32_t &last_feed) {
   int lo[3] = {127, 127, 127};
   int hi[3] = {-128, -128, -128};
@@ -1405,17 +1438,30 @@ void touch_diag_idle_band(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
     if (hi[i] >= enter) {
       AG_LOGW(TOUCH_DIAG_TAG,
               "CS%d already reads %+d untouched — something is resting on it, or a "
-              "hand moved during the idle window; reset and try again",
+              "hand moved during the idle window",
               i + 1, hi[i]);
     }
   }
   AG_LOGI(TOUCH_DIAG_TAG, "idle band over %u samples: CS1 %+d..%+d  CS2 %+d..%+d  CS3 %+d..%+d",
           samples, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+  return samples > 0;
 }
 
-/// Ask for each pad in turn and record the peak sample of every press.
-void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &stage,
-                          uint32_t &last_feed) {
+/// Ask for one press of @p target, on the panel and in the log.
+void touch_diag_prompt(TouchDiagScreen &screen, const TouchDiagStage &stage, uint8_t target) {
+  AG_LOGI(TOUCH_DIAG_TAG, "press CS%u only (%u/%u) — one fingertip, ~2 s, then lift clear",
+          target + 1, stage.pad[target].presses + 1, TOUCH_DIAG_PRESSES_PER_PAD);
+  screen.view.target = target;
+  for (int i = 0; i < 3; ++i) {
+    screen.view.presses[i] = stage.pad[i].presses;
+  }
+  screen.show(TouchDiagView::Page::Press);
+}
+
+/// Ask for each pad in turn and record the peak sample of every press.  Stops
+/// at the first press that rules this gain out.
+TouchGainVerdict touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &stage,
+                                      uint32_t &last_feed, TouchDiagScreen &screen) {
   const int idle_hi = touch_diag_idle_ceiling(stage);
   const int exit_level = touch_diag_exit_level(stage.sense, idle_hi);
   int enter = touch_diag_enter_level(stage.sense);
@@ -1430,8 +1476,6 @@ void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
   AG_LOGI(TOUCH_DIAG_TAG, "press opens at %+d, closes under %+d", enter, exit_level);
 
   uint8_t target = 0;
-  uint8_t attempts[3] = {0, 0, 0};
-  uint8_t done_mask = 0;
   uint8_t press_no = 0;
 
   bool in_press = false;
@@ -1448,18 +1492,24 @@ void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
   AG_LOGI(TOUCH_DIAG_TAG, "%u presses per pad, round-robin — make at least one of each pad's a "
                           "light touch, since the threshold has to catch the weakest",
           TOUCH_DIAG_PRESSES_PER_PAD);
-  AG_LOGI(TOUCH_DIAG_TAG, "press CS%u only (%u/%u) — one fingertip, ~2 s, then lift clear",
-          target + 1, attempts[target] + 1, TOUCH_DIAG_PRESSES_PER_PAD);
+  screen.view.last_pad = -1;
+  touch_diag_prompt(screen, stage, target);
+  uint32_t prompted = static_cast<uint32_t>(RTOS::get_time_ms());
+  uint8_t read_fails = 0;
 
-  while (done_mask != 0x07) {
+  for (;;) {
     touch_diag_feed_wdt(hal, last_feed);
 
     CAP1203::Diagnostics d{};
     if (!touch.read_diagnostics(d)) {
       AG_LOGW(TOUCH_DIAG_TAG, "read failed");
+      if (++read_fails >= TOUCH_DIAG_MAX_READ_FAILS) {
+        return TouchGainVerdict::NoAnswer;
+      }
       RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
       continue;
     }
+    read_fails = 0;
     touch.clear_interrupt();
 
     // Segments open and close on whichever pad is loudest, so a press on the
@@ -1473,6 +1523,9 @@ void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
 
     if (!in_press) {
       if (strongest < enter) {
+        if (static_cast<uint32_t>(RTOS::get_time_ms()) - prompted >= TOUCH_DIAG_NO_PRESS_MS) {
+          return TouchGainVerdict::NoPress;
+        }
         RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
         continue;
       }
@@ -1515,6 +1568,9 @@ void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
     }
 
     if (strongest >= exit_level) {
+      if (static_cast<uint32_t>(RTOS::get_time_ms()) - press_start >= TOUCH_DIAG_STUCK_MS) {
+        return TouchGainVerdict::Stuck;
+      }
       ++hold_samples;
       below = 0;
       RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
@@ -1538,26 +1594,33 @@ void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
     const int cross_pct = peak > 0 ? worst_other * 100 / peak : 100;
     const bool mismatch = worst_other > peak;
 
+    // A press another pad won is asked for again, and only becomes a result of
+    // its own when it keeps happening: one finger on the wrong pad must not
+    // drag this pad's weakest press down to nothing.
     TouchDiagPad &rec = stage.pad[target];
-    ++rec.presses;
-    if (rec.presses == 1 || peak < rec.low_peak) {
-      rec.low_peak = peak;
+    rec.saturated = rec.saturated || press_sat;
+    if (press_noise) {
+      ++rec.noisy;
     }
     if (mismatch) {
       ++rec.mismatches;
     }
-    if (peak > rec.peak) {
-      rec.peak = peak;
-      for (int i = 0; i < 3; ++i) {
-        rec.at_peak[i] = at_peak[i];
+    if (!mismatch || rec.mismatches >= TOUCH_DIAG_WRONG_PAD_LIMIT) {
+      ++rec.presses;
+      if (rec.presses == 1 || peak < rec.low_peak) {
+        rec.low_peak = peak;
+      }
+      if (peak > rec.peak) {
+        rec.peak = peak;
+        for (int i = 0; i < 3; ++i) {
+          rec.at_peak[i] = at_peak[i];
+        }
+      }
+      if (worst_other > rec.worst_other) {
+        rec.worst_other = worst_other;
+        rec.worst_other_pad = worst_other_pad;
       }
     }
-    if (worst_other > rec.worst_other) {
-      rec.worst_other = worst_other;
-      rec.worst_other_pad = worst_other_pad;
-    }
-    rec.saturated = rec.saturated || press_sat;
-    rec.noise = rec.noise || press_noise;
 
     ++press_no;
     AG_LOGI(TOUCH_DIAG_TAG,
@@ -1577,23 +1640,26 @@ void touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
     if (press_sat) {
       AG_LOGW(TOUCH_DIAG_TAG, "delta pinned at +127 — %ux is too high to measure this pad", mult);
     }
+    const TouchGainVerdict ruled_out = touch_judge_presses(stage);
+    if (ruled_out != TouchGainVerdict::Untested) {
+      return ruled_out;
+    }
+    screen.view.last_pad = static_cast<int8_t>(target);
+    screen.view.last_peak = peak;
+    screen.view.last_note = mismatch ? "Wrong pad, try again" : press_noise ? "Noise seen" : "";
 
-    if (++attempts[target] >= TOUCH_DIAG_PRESSES_PER_PAD) {
-      done_mask = static_cast<uint8_t>(done_mask | (1u << target));
-    }
-    if (done_mask == 0x07) {
-      break;
-    }
-    for (uint8_t step = 1; step <= 3; ++step) {
-      const uint8_t next = static_cast<uint8_t>((target + step) % 3);
-      if ((done_mask & (1u << next)) == 0) {
-        target = next;
-        break;
+    if (!mismatch) {
+      uint8_t step = 1;
+      while (step <= 3 && stage.pad[(target + step) % 3].presses >= TOUCH_DIAG_PRESSES_PER_PAD) {
+        ++step;
       }
+      if (step > 3) {
+        return touch_judge_stage(stage);
+      }
+      target = static_cast<uint8_t>((target + step) % 3);
     }
-    AG_LOGI(TOUCH_DIAG_TAG, "press CS%u only (%u/%u) — one fingertip, ~2 s, then lift clear",
-            target + 1, attempts[target] + 1, TOUCH_DIAG_PRESSES_PER_PAD);
-    RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
+    touch_diag_prompt(screen, stage, target);
+    prompted = static_cast<uint32_t>(RTOS::get_time_ms());
   }
 }
 
@@ -1617,7 +1683,7 @@ void touch_diag_report(const TouchDiagStage &stage) {
             "CS%d  %+4d  %+4d  %+4d  %+4d  %+4d   CS%u %+4d %3d%%  %+d..%+d  %u  %u%s%s", i + 1,
             p.peak, p.low_peak, p.at_peak[0], p.at_peak[1], p.at_peak[2], p.worst_other_pad + 1,
             p.worst_other, pct, p.idle_lo, p.idle_hi, p.presses, p.mismatches,
-            p.saturated ? "  SAT" : "", p.noise ? "  NOISE" : "");
+            p.saturated ? "  SAT" : "", p.noisy > 0 ? "  NOISE" : "");
     if (pct > worst_pct) {
       worst_pct = pct;
       worst_victim = p.worst_other_pad;
@@ -1639,40 +1705,100 @@ void touch_diag_report(const TouchDiagStage &stage) {
           stage.pad[0].low_peak / 2, stage.pad[1].low_peak / 2, stage.pad[2].low_peak / 2);
 }
 
-/// Does the same finger really read eight times smaller at an eighth of the
-/// gain?  Everything the tuning depends on assumes it does.
-void touch_diag_linearity(const TouchDiagStage &hi, const TouchDiagStage &lo) {
-  const uint8_t mult_hi = CAP1203::delta_sense_multiplier(hi.sense);
-  const uint8_t mult_lo = CAP1203::delta_sense_multiplier(lo.sense);
-  const int expect_x10 = mult_lo > 0 ? (mult_hi * 10) / mult_lo : 0;
-  AG_LOGI(TOUCH_DIAG_TAG, "==== gain check: %ux against %ux, expect x%d.%d ====", mult_hi, mult_lo,
-          expect_x10 / 10, expect_x10 % 10);
+/// Hands-off part of a stage: calibrate at this gain, then read the pads
+/// untouched.  False if the chip stopped answering.
+bool touch_diag_prepare_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &stage,
+                              uint32_t &last_feed) {
+  AG_LOGW(TOUCH_DIAG_TAG, "hands off the pads — recalibrating in %u s",
+          TOUCH_DIAG_HANDS_CLEAR_MS / 1000);
+  for (uint32_t waited = 0; waited < TOUCH_DIAG_HANDS_CLEAR_MS; waited += TOUCH_DIAG_PERIOD_MS) {
+    touch_diag_feed_wdt(hal, last_feed);
+    RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
+  }
+  if (!touch_diag_calibrate(touch, hal, last_feed)) {
+    AG_LOGW(TOUCH_DIAG_TAG, "calibration did not report finished — trim values below are suspect");
+    stage.cal_failed = true;
+  }
 
-  bool holds = true;
+  CAP1203::Diagnostics d{};
+  if (!touch.read_diagnostics(d)) {
+    return false;
+  }
   for (int i = 0; i < 3; ++i) {
-    const int a = hi.pad[i].peak;
-    const int b = lo.pad[i].peak;
-    if (b <= 0 || a <= 0) {
-      AG_LOGW(TOUCH_DIAG_TAG, "CS%d  %ux %+d  %ux %+d  — no ratio, a pad never registered", i + 1,
-              mult_hi, a, mult_lo, b);
-      holds = false;
-      continue;
+    const bool pinned = CAP1203::calibration_failed(d.calibration[i]);
+    const bool base_out = (d.base_out_limit & (1u << i)) != 0;
+    stage.pad[i].cal_bad = pinned || base_out;
+    AG_LOGI(TOUCH_DIAG_TAG, "CS%d trim=%u/1023 base=%u thr=%u%s%s", i + 1, d.calibration[i],
+            d.base[i], d.threshold[i], pinned ? "  CAL-PINNED" : "", base_out ? "  BASE-OUT" : "");
+  }
+  if (d.general_status & 0x20) {
+    AG_LOGW(TOUCH_DIAG_TAG, "ACAL_FAIL — at least one pad failed analog calibration");
+    stage.cal_failed = true;
+  }
+  return touch_diag_idle_band(touch, hal, stage, last_feed);
+}
+
+/// Halve the gain from 128x until a full set of presses fits, then show what
+/// that gain measured.
+void touch_diag_find_gain(CAP1203 &touch, const gpio::Hal &hal, uint32_t &last_feed,
+                          TouchDiagScreen &screen) {
+  TouchDiagView &view = screen.view;
+  TouchDiagStage stage;
+
+  for (uint8_t sense = 0; sense < TOUCH_DIAG_GAIN_COUNT; ++sense) {
+    stage = TouchDiagStage{};
+    stage.sense = sense;
+    view.sense = sense;
+    const int mult = touch_diag_mult(sense);
+    const int enter = touch_diag_enter_level(sense);
+    AG_LOGI(TOUCH_DIAG_TAG, "---- gain %dx ----", mult);
+
+    // The chip has to call a press a press, or it averages the finger into the
+    // base count while it is held.
+    if (!touch.set_delta_sense(sense) || !touch.set_threshold(static_cast<uint8_t>(enter))) {
+      AG_LOGE(TOUCH_DIAG_TAG, "could not set gain to %dx — stopping", mult);
+      screen.fail("Gain not set", "CAP1203 write failed");
+      return;
     }
-    const int ratio_x10 = a * 10 / b;
-    // A count either way at the low gain moves the ratio a long way, so allow
-    // a quarter either side before calling the multiplier broken.
-    const bool ok = ratio_x10 >= (expect_x10 * 3) / 4 && ratio_x10 <= (expect_x10 * 5) / 4;
-    AG_LOGI(TOUCH_DIAG_TAG, "CS%d  %ux %+d  %ux %+d  ratio %d.%d%s", i + 1, mult_hi, a, mult_lo, b,
-            ratio_x10 / 10, ratio_x10 % 10, ok ? "" : "  OFF");
-    holds = holds && ok;
+
+    // Painted before the grace period starts, so the wait is counted from the
+    // moment the instruction is readable.
+    screen.show(TouchDiagView::Page::HandsOff);
+    const bool answered = touch_diag_prepare_stage(touch, hal, stage, last_feed);
+    const int idle = touch_diag_idle_max(stage);
+    if (answered && sense == TOUCH_RELEASE_SENSE) {
+      view.release_idle = idle;
+      AG_LOGI(TOUCH_DIAG_TAG, "untouched at the go-v1.4.0 setting: %+d against a threshold of %d%s",
+              idle, TOUCH_RELEASE_THRESHOLD,
+              idle >= TOUCH_RELEASE_THRESHOLD ? "  GHOST TOUCH" : "");
+    }
+
+    stage.verdict = !answered      ? TouchGainVerdict::NoAnswer
+                    : idle >= enter ? TouchGainVerdict::IdleHigh
+                                    : touch_diag_run_stage(touch, hal, stage, last_feed, screen);
+    if (stage.verdict == TouchGainVerdict::NoAnswer) {
+      AG_LOGE(TOUCH_DIAG_TAG, "CAP1203 %s", touch_verdict_text(stage.verdict));
+      screen.fail("CAP1203 lost", touch_verdict_text(stage.verdict));
+      return;
+    }
+    view.history[sense] = stage.verdict;
+    if (!touch_should_step_down(stage.verdict)) {
+      break;
+    }
+    AG_LOGW(TOUCH_DIAG_TAG, "%dx rejected: %s", mult, touch_verdict_text(stage.verdict));
   }
-  if (holds) {
-    AG_LOGI(TOUCH_DIAG_TAG,
-            "multiplier holds — a peak measured at one gain scales to any other");
+
+  touch_diag_report(stage);
+  if (stage.verdict == TouchGainVerdict::Ok) {
+    AG_LOGI(TOUCH_DIAG_TAG, "RESULT gain %dx (DELTA_SENSE %u), threshold %d",
+            touch_diag_mult(stage.sense), stage.sense, touch_diag_threshold(stage));
   } else {
-    AG_LOGW(TOUCH_DIAG_TAG, "multiplier does NOT hold — no number may be carried across a gain "
-                            "change, and the tuning must be measured at the gain it will ship at");
+    AG_LOGW(TOUCH_DIAG_TAG, "RESULT no gain fits — stopped at %dx: %s",
+            touch_diag_mult(stage.sense), touch_verdict_text(stage.verdict));
   }
+  view.stage = &stage;
+  screen.show(TouchDiagView::Page::Results, true);
+  view.stage = nullptr;
 }
 
 } // namespace
@@ -1684,67 +1810,35 @@ void GoHardwareBoard::run_touch_diag() {
   const gpio::Hal &hal = gpio_hal();
   uint32_t last_feed = 0;
 
-  CAP1203::Config cfg;
-  cfg.delta_sense = TOUCH_DIAG_GAINS[0];
-  cfg.repeat_rate_channels = static_cast<uint8_t>(TouchChannel::ALL & ~touch_channel_map().enter);
-  CAP1203 touch(_i2c_bus, I2C_ADDR_CAP1203, cfg);
-  if (!touch.init()) {
-    AG_LOGE(TOUCH_DIAG_TAG, "CAP1203 init failed — check CN4 cable");
+  init_spi();
+  TouchDiagScreen screen;
+  screen.display = &display();
+  TouchDiagView &view = screen.view;
+  view.board = board_variant_str(_variant);
+  const TouchChannelMap map = touch_channel_map();
+  for (int i = 0; i < 3; ++i) {
+    const uint8_t bit = static_cast<uint8_t>(1u << i);
+    view.pad_name[i] = bit == map.enter  ? "Select"
+                       : bit == map.up   ? "Up"
+                       : bit == map.down ? "Down"
+                                         : "?";
   }
+
+  CAP1203::Config cfg;
+  cfg.delta_sense = TOUCH_RELEASE_SENSE;
+  cfg.repeat_rate_channels = static_cast<uint8_t>(TouchChannel::ALL & ~map.enter);
+  CAP1203 touch(_i2c_bus, I2C_ADDR_CAP1203, cfg);
 
   AG_LOGI(TOUCH_DIAG_TAG, "guided touch measurement — nothing else on this board is running");
   AG_LOGI(TOUCH_DIAG_TAG, "board flat on the table, both hands clear until the idle band prints");
 
-  constexpr size_t stage_count = sizeof(TOUCH_DIAG_GAINS) / sizeof(TOUCH_DIAG_GAINS[0]);
-  TouchDiagStage stages[stage_count];
-  size_t measured = 0;
-
-  for (size_t s = 0; s < stage_count; ++s) {
-    stages[s].sense = TOUCH_DIAG_GAINS[s];
-    const uint8_t mult = CAP1203::delta_sense_multiplier(stages[s].sense);
-
-    if (!touch.set_delta_sense(stages[s].sense)) {
-      AG_LOGE(TOUCH_DIAG_TAG, "could not set gain to %ux — stopping", mult);
-      break;
-    }
-    AG_LOGI(TOUCH_DIAG_TAG, "---- gain %ux ----", mult);
-    AG_LOGW(TOUCH_DIAG_TAG, "hands off the pads — recalibrating in %u s",
-            TOUCH_DIAG_HANDS_CLEAR_MS / 1000);
-    for (uint32_t waited = 0; waited < TOUCH_DIAG_HANDS_CLEAR_MS; waited += TOUCH_DIAG_PERIOD_MS) {
-      touch_diag_feed_wdt(hal, last_feed);
-      RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
-    }
-    if (!touch_diag_calibrate(touch, hal, last_feed)) {
-      AG_LOGW(TOUCH_DIAG_TAG, "calibration did not report finished — trim values below are suspect");
-    }
-
-    CAP1203::Diagnostics d{};
-    if (touch.read_diagnostics(d)) {
-      for (int i = 0; i < 3; ++i) {
-        AG_LOGI(TOUCH_DIAG_TAG, "CS%d trim=%u/1023 base=%u thr=%u%s%s", i + 1, d.calibration[i],
-                d.base[i], d.threshold[i],
-                CAP1203::calibration_failed(d.calibration[i]) ? "  CAL-PINNED" : "",
-                (d.base_out_limit & (1u << i)) ? "  BASE-OUT" : "");
-      }
-      if (d.general_status & 0x20) {
-        AG_LOGW(TOUCH_DIAG_TAG, "ACAL_FAIL — at least one pad failed analog calibration");
-      }
-    }
-
-    touch_diag_idle_band(touch, hal, stages[s], last_feed);
-    touch_diag_run_stage(touch, hal, stages[s], last_feed);
-    touch_diag_report(stages[s]);
-    ++measured;
+  if (touch.init()) {
+    touch_diag_find_gain(touch, hal, last_feed, screen);
+  } else {
+    AG_LOGE(TOUCH_DIAG_TAG, "CAP1203 init failed — check CN4 cable");
+    screen.fail("No CAP1203", "Check the CN4 cable");
   }
-
-  // Only worth comparing two stages that both actually ran; a stage that
-  // never got its gain set would read as a broken multiplier.
-  if constexpr (stage_count >= 2) {
-    if (measured >= 2) {
-      touch_diag_linearity(stages[0], stages[1]);
-    }
-  }
-  AG_LOGI(TOUCH_DIAG_TAG, "measurement complete — reset the board to run it again");
+  AG_LOGI(TOUCH_DIAG_TAG, "finished — reset the board to run it again");
 
   for (;;) {
     touch_diag_feed_wdt(hal, last_feed);

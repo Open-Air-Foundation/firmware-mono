@@ -151,6 +151,17 @@ bool CAP1203::set_delta_sense(uint8_t code) {
                     static_cast<uint8_t>((code << 4) | _config.base_shift));
 }
 
+bool CAP1203::set_threshold(uint8_t value) {
+  if (value > 127) {
+    return false;
+  }
+  _config.threshold_ch1 = value;
+  _config.threshold_ch2 = value;
+  _config.threshold_ch3 = value;
+  return _write_reg(REG_THRESHOLD_CH1, value) && _write_reg(REG_THRESHOLD_CH2, value) &&
+         _write_reg(REG_THRESHOLD_CH3, value);
+}
+
 bool CAP1203::read_diagnostics(Diagnostics &out) {
   if (_dev_handle == nullptr) {
     return false;

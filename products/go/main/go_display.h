@@ -96,6 +96,8 @@ struct FgLearningDashboardData {
   const char *fail_reason = nullptr;   ///< static string; shown on Failed/Complete, nullptr if none
 };
 
+struct TouchDiagView;
+
 struct DisplayValues {
   // --- Sensor readings (channel A) ---
   int co2_ppm = MeasuresInvalid::CO2;
@@ -193,6 +195,10 @@ struct DisplayValues {
   /// valid through the next DisplayValues snapshot.  Null/empty renders a
   /// blank canvas.
   const char *info_text = nullptr;
+
+  /// go/test/touch-diag branch only: drawn in place of info_text on
+  /// Screen::Info.  Same lifetime rule.
+  const TouchDiagView *touch_diag = nullptr;
 };
 
 // ---------------------------------------------------------------------------

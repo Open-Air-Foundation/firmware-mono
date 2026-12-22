@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "go_text_wrap.h"
+#include "go_touch_diag_view.h"
 #include "native_gpio.h"
 
 #include <driver/gpio.h>
@@ -1442,6 +1443,10 @@ void DisplayService::_render_frame(const DisplayValues &v) {
   }
 
   // Session screens own the full canvas — no status bar, no snackbar.
+  if (v.screen == Screen::Info && v.touch_diag != nullptr) {
+    draw_touch_diag(&_u8g2, *v.touch_diag);
+    return;
+  }
   if (v.screen == Screen::Info) {
     _draw_info(v);
     return;

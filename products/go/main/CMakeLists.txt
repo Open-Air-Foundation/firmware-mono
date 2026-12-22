@@ -23,6 +23,7 @@ idf_component_register(
          "go_ui.cpp"
          "go_ulp.cpp"
          "go_text_wrap.cpp"
+         "go_touch_diag_view.cpp"
          "go_wifi.cpp"
          "led/go_led.cpp"
          "led/go_led_driver.cpp"

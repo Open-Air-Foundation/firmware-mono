@@ -110,6 +110,12 @@ public:
   /// count, so a reading taken at one setting scales to any other.
   bool set_delta_sense(uint8_t code);
 
+  /// Set all three touch thresholds, 0..127.  Diagnostic use: below its
+  /// threshold a pad's reading feeds the automatic recalibration (datasheet
+  /// 4.4.1), so a held press the chip does not call a touch fades into the
+  /// base count.
+  bool set_threshold(uint8_t value);
+
   /// Read every diagnostic register in one sweep.  All-or-nothing: false
   /// leaves @p out untouched rather than half-filled.
   bool read_diagnostics(Diagnostics &out);

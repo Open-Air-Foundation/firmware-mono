@@ -156,9 +156,10 @@ void GoApp::run() {
 
   // go/test/touch-diag branch only.  Ahead of every other path on purpose:
   // the point is to measure the touch pads with nothing else powered, so the
-  // OTG boost, the PM fan, the e-paper refresh and the LEDs cannot add
-  // switching noise to a capacitance measurement, and nothing else writes to
-  // the log.  Set to false to get the normal firmware back.
+  // OTG boost, the PM fan and the LEDs cannot add switching noise to a
+  // capacitance measurement, and nothing else writes to the log.  The e-paper
+  // shows the prompts and the result, but only refreshes between presses,
+  // while no reading is taken.  Set to false to get the normal firmware back.
   if (TOUCH_DIAG_ONLY) {
     AG_LOGW(TAG, "TOUCH-ONLY DIAGNOSTIC BUILD — normal boot paths are skipped");
     _board.init_buses();

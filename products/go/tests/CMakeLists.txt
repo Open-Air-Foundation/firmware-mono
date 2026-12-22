@@ -935,6 +935,24 @@ catch_discover_tests(go_chip_report_tests)
 catch_discover_tests(go_accel_sanity_tests)
 
 # ---------------------------------------------------------------------------
+# go_touch_diag tests (pure-function, header-only)
+# ---------------------------------------------------------------------------
+
+add_executable(go_touch_diag_tests
+    go_touch_diag.tests.cpp
+)
+
+target_include_directories(go_touch_diag_tests PRIVATE
+    "${AIRGRADIENT_REPO_ROOT}/products/go/main"
+)
+
+target_link_libraries(go_touch_diag_tests PRIVATE
+    Catch2::Catch2WithMain
+)
+
+catch_discover_tests(go_touch_diag_tests)
+
+# ---------------------------------------------------------------------------
 # go_display_geometry tests (pure-function, header-only)
 # ---------------------------------------------------------------------------
 
