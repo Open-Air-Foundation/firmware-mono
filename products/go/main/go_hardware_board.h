@@ -88,6 +88,11 @@ private:
   // Cold-boot PMID gate — bounded wait + re-kick for SPS30 probe
   void _ensure_pmid_ready();
 
+  // --- Touch diagnostics (go/test/touch-diag branches only) ---
+public:
+  void run_touch_diag() override;
+
+private:
   // Bus handles
   i2c_master_bus_handle_t _i2c_bus = nullptr;
   gpio::tca6408a::Context _expander;

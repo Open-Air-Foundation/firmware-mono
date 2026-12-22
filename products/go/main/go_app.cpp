@@ -66,6 +66,15 @@ static constexpr uint32_t WIFI_RECOVERY_SCAN_TIMEOUT_MS = 10000;
 
 static constexpr const char *TAG = "app";
 
+// go/test/touch-diag branch only: boot straight into the touch measurement
+// loop instead of the product.  Off in host tests, which cover the product's
+// own boot paths.
+#ifdef TEST_HOST
+static constexpr bool TOUCH_DIAG_ONLY = false;
+#else
+static constexpr bool TOUCH_DIAG_ONLY = true;
+#endif
+
 // HTTP host for WiFi pull OTA. Mirrors AgClient's (private) default cloud
 // domain; keep in sync with the Cloud service host.
 static constexpr const char *OTA_HTTP_DOMAIN = "hw.airgradient.com";
@@ -235,6 +244,19 @@ static int expected_gps_baud_at_boot(WakeCause cause, const GoSettings &settings
 void GoApp::run() {
   retained_uptime::init();
   log_heap(TAG, "boot:run-entry");
+
+  // go/test/touch-diag branch only.  Ahead of every other path on purpose:
+  // the point is to measure the touch pads with nothing else powered, so the
+  // OTG boost, the PM fan and the LEDs cannot add switching noise to a
+  // capacitance measurement, and nothing else writes to the log.  The e-paper
+  // shows the prompts and the result, but only refreshes between presses,
+  // while no reading is taken.  Set to false to get the normal firmware back.
+  if (TOUCH_DIAG_ONLY) {
+    AG_LOGW(TAG, "TOUCH-ONLY DIAGNOSTIC BUILD — normal boot paths are skipped");
+    _board.init_buses();
+    _board.run_touch_diag(); // never returns
+    return;
+  }
 
   const BoardCapabilities capabilities = _board.capabilities();
 

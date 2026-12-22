@@ -107,6 +107,8 @@ struct FgLearningDashboardData {
   const char *fail_reason = nullptr;   ///< static string; shown on Failed/Complete, nullptr if none
 };
 
+struct TouchDiagView;
+
 struct BatteryStatus {
   uint8_t pct = 0xFF; // 0xFF = no data
   bool is_charging = false;
@@ -220,6 +222,8 @@ struct DisplayValues {
   const char *snackbar_text = nullptr;
   /// Borrowed ASCII text for Info; newlines are honored, null/empty is blank.
   const char *info_text = nullptr;
+  /// go/test/touch-diag branches only: borrowed, drawn in place of info_text.
+  const TouchDiagView *touch_diag = nullptr;
   /// Borrowed QR for Provisioning / GettingStarted. Null/empty skips the area.
   const AirgradientProvisioning::QrCode *qr = nullptr;
 
