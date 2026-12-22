@@ -357,12 +357,15 @@ Events are dispatched by type:
     `shutdown()`. BLE bond deletion is a safe no-op after manufacturing entry has torn
     down the BLE host. Nothing else is persisted, so a reboot also returns to
     fresh onboarding.
-4. **Short press ButtonPower while `_setup_session_active` or
+4. **Short press ButtonBoot after onboarding** — start Auto Tune in any lock
+    state, without confirmation. Pads that are dead or that press themselves
+    cannot reach the menu.
+5. **Short press ButtonPower while `_setup_session_active` or
    `_boot_splash_active`** — suppressed (no lock toggle); the setup
    instructions or cold-boot splash stay visible
-5. **Short press ButtonPower** — toggle lock/unlock
-6. **Locked** — touch shows "Unlock First" snackbar; other inputs ignored
-7. **Unlocked** — forward to `UIManager::handle_input()`, then handle the
+6. **Short press ButtonPower** — toggle lock/unlock
+7. **Locked** — touch shows "Unlock First" snackbar; other inputs ignored
+8. **Unlocked** — forward to `UIManager::handle_input()`, then handle the
     returned `UIActionResult` (start/stop tracking, change Wi-Fi,
     provisioning confirm-switch / confirm-cancel, etc.)
 
@@ -370,6 +373,11 @@ Fuel-gauge learning starts only through **Settings → Hardware Test → Battery
 Calibration → Yes**. The `ArmFgLearning` UI action saves factory state (`Charge`,
 cycle 1) and reboots into the dedicated factory path. The orchestrator owns none
 of the learning run; see [`fg_learning.md`](fg_learning.md).
+
+`StartTouchTune` and the Boot short press are refused while a tracking session
+is active or a BLE firmware update is running. Otherwise the orchestrator
+saves the tuning request, syncs storage, stops the fan and LEDs, and reboots into
+the [touch tuning run](hardware_init.md#touch-tuning-run).
 
 Menu navigation and locking use `update_display(wait=true)` to wait for the
 previous refresh before submitting the new frame. Unlock submits without waiting

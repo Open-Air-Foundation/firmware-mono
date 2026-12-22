@@ -94,6 +94,8 @@ public:
   bool supports_noise() const override { return true; }
   bool supports_calibration() const override { return true; }
   bool calibrate(uint8_t channel_mask) override;
+  // sensitivity: DELTA_SENSE code 0-7; threshold: 0-127.
+  bool set_sensitivity(uint8_t sensitivity, uint8_t threshold) override;
 
   // Clears the interrupt line. Reads MAIN_CONTROL to clear the INT bit, then
   // reads GENERAL_STATUS to latch-clear the touch status flags.

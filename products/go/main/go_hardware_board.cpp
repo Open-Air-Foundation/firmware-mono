@@ -782,7 +782,11 @@ GpsDriver *GoHardwareBoard::new_gps_driver() {
 CapTouchSensor *GoHardwareBoard::new_touch_sensor() {
   assert(_buses_ready && "new_touch_sensor() requires init_buses()");
   CAP1203::Config cfg;
-  cfg.delta_sense = TOUCH_DELTA_SENSE;
+  const GoSettings settings = load_settings();
+  cfg.delta_sense = static_cast<uint8_t>(settings.touch_sense);
+  cfg.threshold_ch1 = static_cast<uint8_t>(settings.touch_threshold);
+  cfg.threshold_ch2 = cfg.threshold_ch1;
+  cfg.threshold_ch3 = cfg.threshold_ch1;
   const auto input = input_config();
   cfg.repeat_rate_channels = input.touch_up_channel | input.touch_down_channel;
   auto *touch = new CAP1203(_i2c_bus, I2C_ADDR_CAP1203, cfg);
@@ -821,7 +825,7 @@ int GoHardwareBoard::accel_interrupt_pin() {
 }
 
 // ---------------------------------------------------------------------------
-// Touch diagnostics (go/test/touch-diag branch only)
+// Guided touch tuning (Settings → Touch Sensor → Auto Tune)
 //
 // A guided measurement, not a log dump.  The question this has to answer is
 // what each pad peaks at, and what the other two read at that same instant,
@@ -835,6 +839,10 @@ int GoHardwareBoard::accel_interrupt_pin() {
 // ---------------------------------------------------------------------------
 
 static constexpr const char *TOUCH_DIAG_TAG = "TOUCHDIAG";
+
+static_assert(TOUCH_DIAG_GAIN_COUNT == TOUCH_SENSE_MAX + 1);
+static_assert(TOUCH_RELEASE_SENSE == TOUCH_SENSE_DEFAULT);
+static_assert(TOUCH_RELEASE_THRESHOLD == TOUCH_THRESHOLD_DEFAULT);
 
 // The chip publishes a new delta once per sensing cycle.  Register 0x24 is
 // left at its POR value 0x39 — AVG 8 samples, SAMP_TIME 1.28 ms, CYCLE_TIME
@@ -892,6 +900,9 @@ static constexpr uint32_t TOUCH_DIAG_WDT_FEED_MS = 20000;
 // overlap.  At a 30 ms poll one noisy cycle reads two or three times, which
 // is enough to open a press segment.
 static constexpr uint32_t TOUCH_DIAG_PANEL_SETTLE_MS = 150;
+
+// How long the last page stays up before monitoring resumes by itself.
+static constexpr uint32_t TOUCH_DIAG_RESULT_MS = 5 * 60 * 1000;
 
 namespace {
 
@@ -968,7 +979,16 @@ int touch_diag_idle_ceiling(const TouchDiagStage &stage) {
   return hi;
 }
 
-void touch_diag_feed_wdt(const gpio::Hal &hal, uint32_t &last_feed) {
+/// Runs in every wait of the run.  Feeds the watchdog, and restarts into
+/// monitoring when the power button is held for two polls: the pads being
+/// tuned cannot be the way out.
+void touch_diag_tick(const gpio::Hal &hal, uint32_t &last_feed) {
+  static uint8_t low_polls = 0;
+  low_polls = hal.get_level(static_cast<int>(PIN_BUTTON_POWER)) == 0 ? low_polls + 1 : 0;
+  if (low_polls >= 2) {
+    AG_LOGI(TOUCH_DIAG_TAG, "power button — restarting into monitoring");
+    esp_restart();
+  }
   const uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
   if (last_feed == 0 || (now - last_feed) >= TOUCH_DIAG_WDT_FEED_MS) {
     watchdog::feed(hal, static_cast<int>(PIN_EXT_WDT));
@@ -985,7 +1005,7 @@ bool touch_diag_calibrate(CAP1203 &touch, const gpio::Hal &hal, uint32_t &last_f
     return false;
   }
   for (int i = 0; i < 100; ++i) { // 100 polls at 30 ms is 3 s
-    touch_diag_feed_wdt(hal, last_feed);
+    touch_diag_tick(hal, last_feed);
     RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
     CAP1203::Diagnostics d{};
     if (touch.read_diagnostics(d) && d.cal_active == 0) {
@@ -1006,7 +1026,7 @@ bool touch_diag_idle_band(CAP1203 &touch, const gpio::Hal &hal, TouchDiagStage &
   uint16_t samples = 0;
 
   while ((static_cast<uint32_t>(RTOS::get_time_ms()) - started) < TOUCH_DIAG_IDLE_MS) {
-    touch_diag_feed_wdt(hal, last_feed);
+    touch_diag_tick(hal, last_feed);
     CAP1203::Diagnostics d{};
     if (touch.read_diagnostics(d)) {
       for (int i = 0; i < 3; ++i) {
@@ -1091,7 +1111,7 @@ TouchGainVerdict touch_diag_run_stage(CAP1203 &touch, const gpio::Hal &hal, Touc
   uint8_t read_fails = 0;
 
   for (;;) {
-    touch_diag_feed_wdt(hal, last_feed);
+    touch_diag_tick(hal, last_feed);
 
     CAP1203::Diagnostics d{};
     if (!touch.read_diagnostics(d)) {
@@ -1308,7 +1328,7 @@ bool touch_diag_prepare_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagSta
   AG_LOGW(TOUCH_DIAG_TAG, "hands off the pads — recalibrating in %u s",
           TOUCH_DIAG_HANDS_CLEAR_MS / 1000);
   for (uint32_t waited = 0; waited < TOUCH_DIAG_HANDS_CLEAR_MS; waited += TOUCH_DIAG_PERIOD_MS) {
-    touch_diag_feed_wdt(hal, last_feed);
+    touch_diag_tick(hal, last_feed);
     RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
   }
   if (!touch_diag_calibrate(touch, hal, last_feed)) {
@@ -1334,10 +1354,17 @@ bool touch_diag_prepare_stage(CAP1203 &touch, const gpio::Hal &hal, TouchDiagSta
   return touch_diag_idle_band(touch, hal, stage, last_feed);
 }
 
-/// Halve the gain from 128x until a full set of presses fits, then show what
-/// that gain measured.
+bool touch_diag_save(ConfigStore &store, const TouchDiagStage &stage) {
+  GoSettings settings = load_go_settings(store);
+  settings.touch_sense = stage.sense;
+  settings.touch_threshold = touch_diag_threshold(stage);
+  return save_go_settings(store, settings);
+}
+
+/// Halve the gain from 128x until a full set of presses fits, save it, then
+/// show what that gain measured.  Without a fit the saved setting stays.
 void touch_diag_find_gain(CAP1203 &touch, const gpio::Hal &hal, uint32_t &last_feed,
-                          TouchDiagScreen &screen) {
+                          TouchDiagScreen &screen, ConfigStore &store) {
   TouchDiagView &view = screen.view;
   TouchDiagStage stage;
 
@@ -1388,6 +1415,10 @@ void touch_diag_find_gain(CAP1203 &touch, const gpio::Hal &hal, uint32_t &last_f
   if (stage.verdict == TouchGainVerdict::Ok) {
     AG_LOGI(TOUCH_DIAG_TAG, "RESULT gain %dx (DELTA_SENSE %u), threshold %d",
             touch_diag_mult(stage.sense), stage.sense, touch_diag_threshold(stage));
+    view.saved = touch_diag_save(store, stage);
+    if (!view.saved) {
+      AG_LOGE(TOUCH_DIAG_TAG, "could not save the result — the previous setting stays");
+    }
   } else {
     AG_LOGW(TOUCH_DIAG_TAG, "RESULT no gain fits — stopped at %dx: %s",
             touch_diag_mult(stage.sense), touch_verdict_text(stage.verdict));
@@ -1406,6 +1437,8 @@ void GoHardwareBoard::run_touch_diag() {
   if (!watchdog::init(hal, static_cast<int>(PIN_EXT_WDT))) {
     AG_LOGE(TOUCH_DIAG_TAG, "external watchdog GPIO config failed");
   }
+  hal.configure(static_cast<int>(PIN_BUTTON_POWER), gpio::Mode::Input, gpio::PullMode::PullUp,
+                gpio::InterruptType::Disabled);
   uint32_t last_feed = 0;
 
   init_spi();
@@ -1431,17 +1464,19 @@ void GoHardwareBoard::run_touch_diag() {
   AG_LOGI(TOUCH_DIAG_TAG, "board flat on the table, both hands clear until the idle band prints");
 
   if (touch.init()) {
-    touch_diag_find_gain(touch, hal, last_feed, screen);
+    touch_diag_find_gain(touch, hal, last_feed, screen, config_store());
   } else {
     AG_LOGE(TOUCH_DIAG_TAG, "CAP1203 init failed — check CN4 cable");
     screen.fail("No CAP1203", "Check the CN4 cable");
   }
-  AG_LOGI(TOUCH_DIAG_TAG, "finished — reset the board to run it again");
+  AG_LOGI(TOUCH_DIAG_TAG, "finished — power button, or %u s, returns to monitoring",
+          TOUCH_DIAG_RESULT_MS / 1000);
 
-  for (;;) {
-    touch_diag_feed_wdt(hal, last_feed);
+  for (uint32_t shown = 0; shown < TOUCH_DIAG_RESULT_MS; shown += TOUCH_DIAG_PERIOD_MS) {
+    touch_diag_tick(hal, last_feed);
     RTOS::delay_ms(TOUCH_DIAG_PERIOD_MS);
   }
+  esp_restart();
 }
 
 AccelSensor *GoHardwareBoard::new_accel_sensor() {

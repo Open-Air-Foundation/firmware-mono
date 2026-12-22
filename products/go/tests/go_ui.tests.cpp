@@ -143,8 +143,8 @@ TEST_CASE("UIManager: agreed menu hierarchy", "[UIManager][nav][redesign]") {
   press(ui, InputSource::TouchEnter);
   check_rows(ui, {"Exit Menu", "Start Tracking", "Settings"});
   open_row(ui, "Settings");
-  check_rows(ui, {"Exit", "Back", "Operations", "Wi-Fi", "Display & Touch", "Setup Guide",
-                  "About Device", "Hardware Test", "Clear Data"});
+  check_rows(ui, {"Exit", "Back", "Operations", "Wi-Fi", "Display & Touch", "Touch Sensor",
+                  "Setup Guide", "About Device", "Hardware Test", "Clear Data"});
   CHECK(ui.build_values(make_default_ctx()).list.selected_row == 2);
   open_row(ui, "Wi-Fi");
   check_rows(ui, {"Exit", "Back", "Wi-Fi: Off", "Home Assistant: Off"});
@@ -480,7 +480,7 @@ TEST_CASE("UIManager: grouped menus wrap and return to their parent",
     uint8_t count;
   };
   const MenuCase cases[] = {
-      {nullptr, Screen::Settings, "Operations", "Clear Data", 9},
+      {nullptr, Screen::Settings, "Operations", "Clear Data", 10},
       {"Operations", Screen::Operations, "Idle int.", "Log Measurement Off", 9},
       {"Wi-Fi", Screen::WifiSettings, "Wi-Fi: Off", "Home Assistant: Off", 4},
       {"Display & Touch", Screen::DisplayTouch, "Pinned Chart", "Touch LED: Off", 9},
@@ -3244,5 +3244,130 @@ TEST_CASE("UIManager: GPS choices contain only Off and On When Tracking", "[UIMa
           UIAction::SettingsChanged);
     ui.apply_to_settings(settings);
     CHECK(settings.gps_mode == next);
+  }
+}
+
+// ============================================================================
+// Touch Sensor menu
+// ============================================================================
+
+static std::string selected_text(const UIManager &ui) {
+  const auto values = ui.build_values(make_default_ctx());
+  REQUIRE(values.list.selected_row < values.list.row_count);
+  return values.list.rows[values.list.selected_row].text;
+}
+
+TEST_CASE("Touch Sensor menu shows the setting and how to recover dead pads",
+          "[UIManager][settings][touch]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  go_to_group(ui, "Touch Sensor");
+  REQUIRE(ui.current_screen() == Screen::TouchSettings);
+  CHECK(ui.is_on_menu_screen());
+  check_rows(ui, {"Exit", "Back", "Auto Tune", "Gain: 128x", "Threshold: 64", "Ghost or dead pads?",
+                  "Tap BOOT to tune"});
+
+  // The hint rows are never selected: Threshold wraps to Exit.
+  select_row(ui, "Threshold");
+  press(ui, InputSource::TouchDown);
+  CHECK(selected_text(ui) == "Exit");
+
+  double_press(ui);
+  REQUIRE(ui.current_screen() == Screen::Settings);
+  CHECK(selected_text(ui) == "Touch Sensor");
+}
+
+TEST_CASE("A new touch gain is applied only together with its threshold",
+          "[UIManager][settings][touch]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  go_to_group(ui, "Touch Sensor");
+  open_row(ui, "Gain");
+  check_rows(ui, {"Exit", "Back", "128x (default)", "64x", "32x", "16x", "8x", "4x", "2x", "1x"});
+  CHECK(selected_text(ui) == "128x (default)");
+
+  CHECK(open_row(ui, "8x").action == UIAction::None);
+  REQUIRE(ui.current_screen() == Screen::SettingsChoice);
+  check_rows(ui, {"Exit", "Back", "8x / 8", "8x / 12", "8x / 18", "8x / 24", "8x / 32", "8x / 48",
+                  "8x / 64", "8x / 96"});
+  // 64 counts at 128x is 4 at 8x, so the lowest option is the closest.
+  CHECK(selected_text(ui) == "8x / 8");
+
+  GoSettings settings{};
+  ui.apply_to_settings(settings);
+  CHECK(settings.touch_sense == TOUCH_SENSE_DEFAULT);
+  CHECK(settings.touch_threshold == TOUCH_THRESHOLD_DEFAULT);
+
+  SECTION("choosing the threshold applies both") {
+    CHECK(open_row(ui, "8x / 18").action == UIAction::SettingsChanged);
+    REQUIRE(ui.current_screen() == Screen::TouchSettings);
+    CHECK(selected_text(ui) == "Gain: 8x");
+    ui.apply_to_settings(settings);
+    CHECK(settings.touch_sense == 4);
+    CHECK(settings.touch_threshold == 18);
+  }
+
+  SECTION("backing out drops the gain") {
+    double_press(ui);
+    REQUIRE(ui.current_screen() == Screen::TouchSettings);
+    CHECK(selected_text(ui) == "Gain: 128x");
+    open_row(ui, "Threshold");
+    CHECK(selected_text(ui) == "128x / 64 (default)");
+    ui.apply_to_settings(settings);
+    CHECK(settings.touch_sense == TOUCH_SENSE_DEFAULT);
+    CHECK(settings.touch_threshold == TOUCH_THRESHOLD_DEFAULT);
+  }
+}
+
+TEST_CASE("A measured touch threshold stays selectable", "[UIManager][settings][touch]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  GoSettings tuned{};
+  tuned.touch_sense = 4;
+  tuned.touch_threshold = 19;
+  ui.sync_settings(tuned);
+  go_to_group(ui, "Touch Sensor");
+  open_row(ui, "Threshold");
+  CHECK(selected_text(ui) == "8x / 19 (now)");
+
+  GoSettings settings{};
+  SECTION("keeping it changes nothing") {
+    press(ui, InputSource::TouchEnter);
+    ui.apply_to_settings(settings);
+    CHECK(settings.touch_sense == 4);
+    CHECK(settings.touch_threshold == 19);
+  }
+  SECTION("the first fixed option") {
+    press(ui, InputSource::TouchDown);
+    CHECK(press(ui, InputSource::TouchEnter).action == UIAction::SettingsChanged);
+    ui.apply_to_settings(settings);
+    CHECK(settings.touch_sense == 4);
+    CHECK(settings.touch_threshold == 8);
+  }
+  SECTION("the last fixed option, on the second page") {
+    for (int i = 0; i < 8; ++i)
+      press(ui, InputSource::TouchDown);
+    CHECK(selected_text(ui) == "8x / 96");
+    press(ui, InputSource::TouchEnter);
+    ui.apply_to_settings(settings);
+    CHECK(settings.touch_threshold == 96);
+  }
+  SECTION("a reset while the list is open moves the cursor to the default") {
+    ui.sync_settings(GoSettings{});
+    CHECK(selected_text(ui) == "128x / 64 (default)");
+  }
+}
+
+TEST_CASE("Auto Tune asks before leaving monitoring", "[UIManager][settings][touch]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  go_to_group(ui, "Touch Sensor");
+  CHECK(open_row(ui, "Auto Tune").action == UIAction::None);
+  REQUIRE(ui.current_screen() == Screen::Confirm);
+  check_rows(ui, {"Exit", "Back", "Start Auto Tune?", "No", "Yes"});
+
+  SECTION("No returns to the menu") {
+    CHECK(open_row(ui, "No").action == UIAction::None);
+    CHECK(ui.current_screen() == Screen::TouchSettings);
+  }
+  SECTION("Yes starts it") {
+    CHECK(open_row(ui, "Yes").action == UIAction::StartTouchTune);
+    CHECK(ui.current_screen() == Screen::Home);
   }
 }

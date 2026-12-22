@@ -23,6 +23,7 @@ enum class Screen : uint8_t {
   WifiSettings,
   Operations,
   DisplayTouch,
+  TouchSettings,
   SettingsChoice,
   TagList,
   About,

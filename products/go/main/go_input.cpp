@@ -236,6 +236,7 @@ void InputService::run() {
       }
     }
 
+    apply_requested_sensitivity();
     poll_touch_interrupt();
 
     // Always check pending long-press timers (covers both the timeout and the
@@ -574,6 +575,32 @@ const gpio::Hal &InputService::touch_gpio() const {
 void InputService::pause() { _paused.store(true, std::memory_order_release); }
 
 void InputService::resume() { _paused.store(false, std::memory_order_release); }
+
+void InputService::set_touch_sensitivity(uint8_t sensitivity, uint8_t threshold) {
+  _requested_sensitivity.store(static_cast<uint16_t>((sensitivity << 8) | threshold),
+                               std::memory_order_release);
+  // Wake the task, which otherwise sleeps up to touch_watchdog_ms.  TouchUp is
+  // never posted by an ISR, so the task loop has no other work for it.
+  if (_raw_queue != nullptr) {
+    RawInputEvent wake{InputSource::TouchUp, 0};
+    RTOS::queue_send(_raw_queue, &wake, 0);
+  }
+}
+
+void InputService::apply_requested_sensitivity() {
+  const uint16_t request =
+      _requested_sensitivity.exchange(NO_SENSITIVITY_CHANGE, std::memory_order_acq_rel);
+  if (request == NO_SENSITIVITY_CHANGE) {
+    return;
+  }
+  const uint8_t sensitivity = static_cast<uint8_t>(request >> 8);
+  const uint8_t threshold = static_cast<uint8_t>(request & 0xFF);
+  if (_touch.set_sensitivity(sensitivity, threshold)) {
+    AG_LOGI(TAG, "touch gain code %u, threshold %u", sensitivity, threshold);
+  } else {
+    AG_LOGE(TAG, "touch gain change failed (code %u, threshold %u)", sensitivity, threshold);
+  }
+}
 
 void InputService::post_input_event(InputSource source, InputType type) {
   if (_paused.load(std::memory_order_acquire)) {

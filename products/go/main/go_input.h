@@ -77,6 +77,10 @@ public:
   /// Resume input event posting. Thread-safe.
   void resume();
 
+  /// Change the touch gain and threshold while running. Thread-safe: the
+  /// input task owns the sensor and applies the change on its next pass.
+  void set_touch_sensitivity(uint8_t sensitivity, uint8_t threshold);
+
 private:
   CapTouchSensor &_touch;
   const gpio::Hal &_gpio;
@@ -86,6 +90,9 @@ private:
   RtosQueueHandle _raw_queue; // internal ISR -> task queue
   volatile bool _running = false;
   std::atomic<bool> _paused{false};
+  // Requested sensitivity << 8 | threshold; NO_SENSITIVITY_CHANGE when none.
+  static constexpr uint16_t NO_SENSITIVITY_CHANGE = 0xFFFF;
+  std::atomic<uint16_t> _requested_sensitivity{NO_SENSITIVITY_CHANGE};
   RtosTaskHandle _task_handle = nullptr;
   RtosBinarySemaphore _done_sem; // signalled by task before self-delete
 
@@ -125,6 +132,9 @@ private:
   bool _pending_long_press[2] = {false, false};
 
 protected:
+  /// Write a requested gain and threshold to the sensor, if there is one.
+  void apply_requested_sensitivity();
+
   /// Poll active-low touch INT; failed GPIO reads do not produce an event.
   void poll_touch_interrupt();
 

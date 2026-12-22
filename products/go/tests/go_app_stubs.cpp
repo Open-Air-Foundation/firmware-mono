@@ -564,6 +564,7 @@ void InputService::stop() { test_spy::input_stopped = true; }
 
 void InputService::pause() {}
 void InputService::resume() {}
+void InputService::set_touch_sensitivity(uint8_t /*sensitivity*/, uint8_t /*threshold*/) {}
 
 // ============================================================================
 // StorageService stubs

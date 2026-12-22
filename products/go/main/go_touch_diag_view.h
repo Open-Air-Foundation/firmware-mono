@@ -5,7 +5,7 @@
  * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
  */
 
-// go/test/touch-diag branch only.  The guided touch measurement on the
+// The guided touch tuning (Settings → Touch Sensor → Auto Tune) on the
 // 128 x 250 panel.
 
 #ifndef GO_TOUCH_DIAG_VIEW_H
@@ -34,6 +34,7 @@ struct TouchDiagView {
 
   // Results page
   const TouchDiagStage *stage = nullptr;
+  bool saved = false;   ///< this result is now the device setting
   int release_idle = 0; ///< highest untouched reading at the release gain
 
   // Error page

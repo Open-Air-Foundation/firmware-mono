@@ -164,6 +164,10 @@ flowchart TD
     Operations --> Choice["SettingsChoice"]
     Wifi -- Wi-Fi or Home Assistant --> Choice
     DisplayTouch --> Choice
+    Settings --> TouchSettings["Touch Sensor"]
+    TouchSettings -- Back --> Settings
+    TouchSettings -- Gain, then Threshold --> Choice
+    TouchSettings -- Auto Tune --> Confirm
     Choice -- Apply or Back --> Owner["Owning group, source row selected"]
     Operations -- CO2 Calibration --> Confirm
     Settings -- Clear Data --> Confirm
@@ -206,16 +210,17 @@ rows follow this order:
 | Menu | Content Rows |
 |---|---|
 | Tracking | Status, Pause Tracking or Resume Tracking, Stop Tracking, Stop after / Stop in |
-| Settings | Operations, Wi-Fi, Display & Touch, Setup Guide, About Device, Hardware Test, Clear Data |
+| Settings | Operations, Wi-Fi, Display & Touch, Touch Sensor, Setup Guide, About Device, Hardware Test, Clear Data |
 | Wi-Fi | Wi-Fi, Home Assistant |
 | Operations | Idle Interval, Tracking Interval, GPS Mode, Auto Lock, CO2 Calibration, Buzzer, Log Measurement |
 | Display & Touch | Pinned Chart, Temperature Unit, Altitude Unit, PM Display, LED Indicator, LED Brightness, Touch LED (V1 only) |
+| Touch Sensor | Auto Tune, Gain, Threshold, then two hint rows that cannot be selected |
 | Hardware Test | Peripheral Test, GPS Test, Accelerometer Test, Battery Calibration (V1 only), Play Melody |
 
-Settings has nine rows including Exit and Back. It and its groups fit on one
+Settings has ten rows including Exit and Back, the `MAX_LIST_ROWS` limit. It and its groups fit on one
 page. Opening Settings selects Operations; Operations selects Idle Interval,
 Wi-Fi selects the Wi-Fi preference, Display & Touch selects Pinned Chart,
-and Hardware Test selects Peripheral Test. Reopening these menus selects the
+Touch Sensor selects Auto Tune, and Hardware Test selects Peripheral Test. Reopening these menus selects the
 first content row. Back or double-press from Wi-Fi returns to Settings with
 Wi-Fi selected; from Settings, it returns to MainMenu with Settings selected.
 Choice screens select the active value; applying an ordinary setting returns
@@ -226,7 +231,7 @@ behavior; the Hardware Test menu and live diagnostic screens suppress
 inactivity auto-lock.
 
 About Device retains its existing rendering and identity fields. Back returns
-to Settings on About Device. Setup Guide is Settings row 5 and reopens
+to Settings on About Device. Setup Guide is Settings row 6 and reopens
 `Screen::GettingStarted` through `show_getting_started(false)`. It has a single
 Back action, which restores the Setup Guide row without changing
 `onboarding_done`. The boot-gate entry uses `show_getting_started(true)` and
@@ -336,8 +341,8 @@ returns to `Provisioning`, TouchEnter on `Yes` emits
 `ConfirmSwitchProvisioningTransport` or `ConfirmCancelProvisioning`
 depending on the stored kind.
 
-The Confirm screen is shared by CO2 Calibration, Clear Data, and Battery
-Calibration. `_confirm_source_setting` holds a typed action identity and
+The Confirm screen is shared by CO2 Calibration, Clear Data, Battery
+Calibration, and Auto Tune. `_confirm_source_setting` holds a typed action identity and
 `_confirm_parent` records the owning menu. Back and No restore that menu's
 cursor; Yes returns Home and emits the action for the orchestrator to execute.
 The initial selection remains Back. Battery Calibration follows its existing
@@ -351,7 +356,7 @@ factory-state write and reboot path.
 | MainMenu | Circular; three rows | Yes | N/A |
 | TrackingMenu | Circular (6 rows) | Yes | None |
 | TrackingStatus | Circular (3 selectable rows, 6 informational rows) | Yes | None; Session/GPS view switch |
-| Settings / Operations / WifiSettings / DisplayTouch / HardwareTest | Circular | Yes | None; at most 9 rows including Exit/Back |
+| Settings / Operations / WifiSettings / DisplayTouch / TouchSettings / HardwareTest | Circular | Yes | None; at most 10 rows including Exit/Back |
 | SettingsChoice | Circular | Yes | Sliding window (8 items) |
 | TagList | Circular | Yes | Page-based (8 items) |
 | About | Circular | Yes | N/A (2 items) |
@@ -375,7 +380,7 @@ place while a choice is open.
 
 | Setting ID | Label | Options |
 |---|---|---|
-| Setup Guide | `Setup Guide` (Settings row 5) | Action row — opens `Screen::GettingStarted` |
+| Setup Guide | `Setup Guide` (Settings row 6) | Action row — opens `Screen::GettingStarted` |
 | Temperature Unit | `Temperature Unit: C / F` | C, F |
 | Altitude Unit | `Altitude Unit: m / ft` | m, ft |
 | PM Display | `PM Display: ug/m3 / USAQI` | ug/m3, USAQI |
@@ -388,6 +393,9 @@ place while a choice is open.
 | Back LED Indicator | `LED Indicator: AQI / CO2` | AQI, CO2 |
 | Back LED Brightness | `LED Brightness` | Off, Dim, Mid, Bright |
 | Touch LED (V1 only) | `Touch LED: ...` | Off, Dim, Bright |
+| Touch Gain | `Gain: 128x` under Touch Sensor | 128x (default) down to 1x; opens the threshold list for that gain |
+| Touch Threshold | `Threshold: 64` under Touch Sensor | 8, 12, 18, 24, 32, 48, 64, 96. A tuned value outside the list prepends `<gain> / <threshold> (now)` |
+| Auto Tune | Touch Sensor action row | Opens confirm dialog |
 | CO2 Calibration | Action row | Opens confirm dialog |
 | Clear Data | Action row | Opens confirm dialog |
 | Buzzer | `Buzzer: Off / On` | Off, On |
@@ -396,6 +404,18 @@ place while a choice is open.
 
 LED Indicator appears above LED Brightness in Display & Touch. Brightness omits
 its value in the parent menu; its choice screen selects the current value.
+
+### Touch Sensor
+
+Gain and threshold only work as a pair: 8x gain under the 128x threshold leaves
+the pads dead. Choosing a Gain therefore changes nothing yet. It opens the
+threshold list for that gain with the option closest to the present firmness
+selected, and choosing a threshold applies both. Back drops the pending gain.
+If the pads are dead or press themselves, a Boot short press starts Auto Tune
+without the menu; the hint rows say so. See [Input Handling](orchestrator.md#input-handling).
+
+Auto Tune asks for confirmation, then emits `StartTouchTune`. The orchestrator
+reboots into the [guided run](hardware_init.md#touch-tuning-run).
 
 Log Measurement remains selectable during Recording and Paused. Logging
 continues at the Idle Interval in both states. See

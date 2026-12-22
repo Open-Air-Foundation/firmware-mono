@@ -1512,6 +1512,14 @@ void Orchestrator::on_input(const InputEventData &input) {
     return;
   }
 
+  // Pads that are dead or that press themselves cannot reach the Touch Sensor
+  // menu.  Boot short-press starts Auto Tune without them, in any lock state.
+  if (input.source == InputSource::ButtonBoot && input.type == InputType::ShortPress) {
+    start_touch_tune();
+    update_display();
+    return;
+  }
+
   // Power short-press: lock toggle is suppressed on session screens so a
   // mid-setup press cannot lock the device and hide the on-phone
   // instructions the user is following.  Power long-press shutdown (above)
@@ -1595,6 +1603,9 @@ void Orchestrator::on_input(const InputEventData &input) {
       AG_LOGW(TAG, "onboarding acknowledgement rejected: settings save failed");
     }
     return;
+  case UIAction::StartTouchTune:
+    start_touch_tune();
+    break;
   case UIAction::ArmFgLearning:
     // Hardware Test → FG Learning confirmed: write factory state and reboot
     // into the existing FgLearningRunner boot path. Never returns on hardware.
@@ -1931,6 +1942,37 @@ void Orchestrator::enter_manufacturing_mode() {
     AG_LOGE(TAG, "failed to start serial command service");
   }
   reconcile_runtime(false);
+}
+
+void Orchestrator::start_touch_tune() {
+  if (_tracking.active()) {
+    _svc.ui_manager.show_snackbar("Stop tracking first");
+    return;
+  }
+  if (_svc.ota.is_ble_active() || _ota_committed) {
+    _svc.ui_manager.show_snackbar("Update in progress");
+    return;
+  }
+  if (!save_touch_tune_request(_config_store)) {
+    AG_LOGE(TAG, "touch tuning request not saved");
+    _svc.ui_manager.show_snackbar("Auto Tune failed");
+    return;
+  }
+  AG_LOGI(TAG, "touch tuning requested -> reboot into the guided run");
+  _svc.ui_manager.show_snackbar("Starting Auto Tune");
+  update_display(true);
+  _svc.storage_service.backup_cache();
+  if (!_svc.storage_service.finish_measurements()) {
+    AG_LOGE(TAG, "measurement log sync before touch tuning failed");
+  }
+  // Only the ESP32 resets.  Stop the fan and the LEDs here, or they keep
+  // running through a capacitance measurement.
+  _sensors.pause();
+  _sensors.isolate_pm_bus();
+  _svc.led_service.back_off();
+  _svc.display_service.flush();
+  RTOS::delay_ms(TOUCH_TUNE_SETTLE_MS);
+  reboot();
 }
 
 void Orchestrator::arm_fg_learning() {
@@ -2335,6 +2377,11 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
   }
   if (previous_settings.touch_led_intensity != _settings.touch_led_intensity) {
     _svc.led_service.touch_set_intensity(_settings.touch_led_intensity);
+  }
+  if (previous_settings.touch_sense != _settings.touch_sense ||
+      previous_settings.touch_threshold != _settings.touch_threshold) {
+    _svc.input_service.set_touch_sensitivity(static_cast<uint8_t>(_settings.touch_sense),
+                                             static_cast<uint8_t>(_settings.touch_threshold));
   }
   if (previous_settings.buzzer_enabled != _settings.buzzer_enabled) {
     _svc.buzzer_service.set_enabled(_settings.buzzer_enabled);

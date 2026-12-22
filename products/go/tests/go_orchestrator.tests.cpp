@@ -114,6 +114,9 @@ extern GpsAidingData gps_aiding_data;
 
 extern bool input_started;
 extern bool input_stopped;
+extern uint8_t touch_sensitivity;
+extern uint8_t touch_threshold;
+extern uint32_t touch_sensitivity_count;
 
 // --- LedService ---
 extern uint32_t led_back_brightness_count;
@@ -7643,6 +7646,64 @@ TEST_CASE("on_input: Hardware Test FG Learning arm writes factory state",
   CHECK(writes["fs_s"] == static_cast<int>(FgLearningStage::Charge));
   CHECK(writes["fs_c"] == 1);
   CHECK(writes["fs_i"] == 0);
+}
+
+TEST_CASE("Touch setting change reaches the input task", "[Orchestrator][touch]") {
+  TestFixture f;
+  f.settings.onboarding_done = true;
+  auto orch = f.make_orchestrator();
+  ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
+  ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
+  ALLOW_CALL(f.mock_config, set_float(trompeloeil::_, trompeloeil::_))
+      .RETURN(ConfigStoreResult::OK);
+  ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
+  test_spy::reset();
+
+  GoSettings candidate = A::settings(orch);
+  candidate.touch_sense = 7;
+  candidate.touch_threshold = 96;
+  REQUIRE(A::activate_settings_candidate(orch, candidate, false));
+  CHECK(test_spy::touch_sensitivity_count == 1);
+  CHECK(test_spy::touch_sensitivity == 7);
+  CHECK(test_spy::touch_threshold == 96);
+}
+
+TEST_CASE("Auto Tune starts from the menu or the Boot button, but not while tracking",
+          "[Orchestrator][touch]") {
+  const bool boot_button = GENERATE(false, true);
+  const bool tracking = GENERATE(false, true);
+  CAPTURE(boot_button, tracking);
+  TestFixture f;
+  f.settings.onboarding_done = true;
+  auto orch = f.make_orchestrator();
+  A::unlock(orch);
+  test_spy::reset();
+  reboot_count = 0;
+
+  if (tracking) {
+    A::start_tracking(orch);
+  }
+  std::map<std::string, bool> writes;
+  auto *writes_ptr = &writes;
+  ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, trompeloeil::_))
+      .SIDE_EFFECT((*writes_ptr)[std::string(_1)] = _2)
+      .RETURN(ConfigStoreResult::OK);
+  ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
+
+  if (boot_button) {
+    // Locked: pads that are dead or ghosting must not be needed to get here.
+    A::lock(orch);
+    A::on_input(orch, {InputSource::ButtonBoot, InputType::ShortPress});
+  } else {
+    A::on_input(orch, {InputSource::TouchEnter, InputType::ShortPress});
+    open_ui_row(f, orch, "Settings");
+    open_ui_row(f, orch, "Touch Sensor");
+    open_ui_row(f, orch, "Auto Tune");
+    open_ui_row(f, orch, "Yes");
+  }
+
+  CHECK(writes.count("ttun") == (tracking ? 0 : 1));
+  CHECK(reboot_count == (tracking ? 0 : 1));
 }
 
 TEST_CASE("LED test exercises back and touch LEDs and restores configured state",

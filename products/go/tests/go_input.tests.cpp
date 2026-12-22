@@ -35,6 +35,7 @@ public:
   IMPLEMENT_CONST_MOCK0(supports_noise);
   IMPLEMENT_CONST_MOCK0(supports_calibration);
   IMPLEMENT_MOCK1(calibrate);
+  IMPLEMENT_MOCK2(set_sensitivity);
 };
 
 // ============================================================================
@@ -129,6 +130,7 @@ public:
   TestableInputService(CapTouchSensor &touch, const InputService::Config &cfg)
       : InputService(touch, test_gpio_hal, nullptr, cfg) {}
 
+  using InputService::apply_requested_sensitivity;
   using InputService::check_pending_long_press;
   using InputService::check_pending_touch_gesture;
   using InputService::check_touch_health;
@@ -1109,4 +1111,20 @@ TEST_CASE("Touch polling uses the expander level and ignores read failures",
     CHECK(disabled_interrupts == 2);
   }
   RTOS::set_instance(nullptr);
+}
+
+TEST_CASE("A requested touch sensitivity is written once, by the input task",
+          "[InputService][touch]") {
+  MockCapTouchSensor touch;
+  TestableInputService service(touch, make_config());
+
+  // Nothing requested, nothing written; the request itself writes nothing.
+  service.apply_requested_sensitivity();
+  service.set_touch_sensitivity(0, 64);
+  service.set_touch_sensitivity(4, 18);
+
+  // Only the latest request counts.
+  REQUIRE_CALL(touch, set_sensitivity(4, 18)).TIMES(1).RETURN(true);
+  service.apply_requested_sensitivity();
+  service.apply_requested_sensitivity();
 }

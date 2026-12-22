@@ -5,8 +5,8 @@
  * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
  */
 
-// go/test/touch-diag branch only.  What the guided touch measurement records
-// and how it decides which CAP1203 gain fits the pads.  Pure and host-tested;
+// What the guided touch tuning records and how it decides which CAP1203 gain
+// fits the pads.  Pure and host-tested;
 // the I2C side is GoHardwareBoard::run_touch_diag(), the panel side is
 // go_touch_diag_view.cpp.
 

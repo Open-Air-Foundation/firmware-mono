@@ -43,6 +43,7 @@ enum class UIAction : uint8_t {
   ConfirmSwitchProvisioningTransport, ///< User confirmed Yes on switch-transport overlay.
   ConfirmCancelProvisioning,          ///< User confirmed Yes on cancel-setup overlay.
   AckOnboarding,                      ///< Menu held on first-boot Getting Started.
+  StartTouchTune,                     ///< Confirmed: reboot into the guided touch tuning.
   ArmFgLearning,      ///< Confirmed: write factory state and reboot into FG learning.
   RunPeripheralTest,  ///< Start the guided actuator + AQ peripheral test flow.
   PeripheralStepPass, ///< Operator confirmed the current actuator step.
@@ -321,6 +322,9 @@ private:
     BackLedBrightness,
     BackLedIndicator,
     TouchLed,
+    TouchAutoTune,
+    TouchGain,
+    TouchThreshold,
     Buzzer,
     LocalServer,
     PlayMelody,
@@ -385,9 +389,14 @@ private:
   uint8_t _setting_back_led_brightness = 0; // 0="Off"
   uint8_t _setting_back_led_indicator = 0;  // 0="AQI"
   uint8_t _setting_touch_led = 0;           // 0="Off"
-  uint8_t _setting_buzzer_volume = 0;       // 0="Off"
-  uint8_t _setting_local_server = 0;        // 0="Disable", 1="Enable"
-  uint8_t _setting_melody = 0;              // 0="Off"
+  uint8_t _setting_touch_sense = TOUCH_SENSE_DEFAULT;
+  uint8_t _setting_touch_threshold = TOUCH_THRESHOLD_DEFAULT;
+  // Gain the threshold list is open for. It takes effect with the threshold,
+  // never alone: a lower gain under the old threshold leaves the pads dead.
+  uint8_t _pending_touch_sense = TOUCH_SENSE_DEFAULT;
+  uint8_t _setting_buzzer_volume = 0; // 0="Off"
+  uint8_t _setting_local_server = 0;  // 0="Disable", 1="Enable"
+  uint8_t _setting_melody = 0;        // 0="Off"
 
   // Snackbar
   char _snackbar_text[48] = {};
@@ -498,6 +507,7 @@ private:
   void populate_settings_group_rows(DisplayValues &v) const;
   void populate_settings_choice_rows(DisplayValues &v) const;
   void populate_measure_interval_choice_rows(DisplayValues &v) const;
+  void populate_touch_choice_rows(DisplayValues &v) const;
   void populate_about_rows(DisplayValues &v) const;
   void populate_confirm_rows(DisplayValues &v) const;
   void populate_tag_list_rows(DisplayValues &v) const;
@@ -515,6 +525,8 @@ private:
 
   // --- Settings choice helpers ---
   const SettingId *group_items(Screen screen, uint8_t &count) const;
+  /// True when the threshold list shows a value that is not one of its options.
+  bool touch_threshold_is_custom() const;
   int editing_measure_interval_seconds(SettingId id) const;
   uint8_t setting_option_count(SettingId setting_id) const;
   uint8_t setting_current_option(SettingId setting_id) const;

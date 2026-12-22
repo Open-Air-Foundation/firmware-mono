@@ -69,6 +69,20 @@ constexpr int LEARNING_OFFSET_HOURS_MIN = 1;
 constexpr int LEARNING_OFFSET_HOURS_MAX = 1000;
 constexpr int LEARNING_OFFSET_HOURS_DEFAULT = 12;
 
+// CAP1203 gain as its DELTA_SENSE code: 0 is 128x, each step halves it, 7 is 1x.
+constexpr int TOUCH_SENSE_MAX = 7;
+constexpr int TOUCH_SENSE_DEFAULT = 0;
+// Delta counts a pad has to reach at that gain. 0 would read as always touched.
+constexpr int TOUCH_THRESHOLD_MIN = 1;
+constexpr int TOUCH_THRESHOLD_MAX = 127;
+constexpr int TOUCH_THRESHOLD_DEFAULT = 64;
+
+inline bool is_touch_sense_valid(int value) { return value >= 0 && value <= TOUCH_SENSE_MAX; }
+
+inline bool is_touch_threshold_valid(int value) {
+  return value >= TOUCH_THRESHOLD_MIN && value <= TOUCH_THRESHOLD_MAX;
+}
+
 inline bool is_tracking_interval_seconds_valid(int value) {
   return value >= TRACKING_INTERVAL_SECONDS_MIN && value <= TRACKING_INTERVAL_SECONDS_MAX;
 }

@@ -33,6 +33,10 @@ struct GoSettings {
   BackLedIndicator back_led_indicator = BackLedIndicator::Aqi;
   TouchLedIntensity touch_led_intensity = TouchLedIntensity::Off;
 
+  // --- Touch pads ---
+  int touch_sense = TOUCH_SENSE_DEFAULT; // gain code, 128x >> touch_sense
+  int touch_threshold = TOUCH_THRESHOLD_DEFAULT;
+
   // --- Buzzer ---
   bool buzzer_enabled = false;
 
@@ -87,6 +91,12 @@ bool pending_tracking_start(ConfigStore &store);
 bool pending_tracking_snapshot(ConfigStore &store, TrackingStartSnapshot &out);
 bool save_pending_tracking_start(ConfigStore &store, bool pending,
                                  const TrackingStartSnapshot &snapshot = {});
+
+/// Ask the next boot to run the guided touch tuning instead of monitoring.
+bool save_touch_tune_request(ConfigStore &store);
+/// True once per request. The request is cleared before this returns true, so
+/// a reset in the middle of the tuning boots back into monitoring.
+bool take_touch_tune_request(ConfigStore &store);
 
 // ---------------------------------------------------------------------------
 // Factory fuel-gauge learning state (production-level, separate from user

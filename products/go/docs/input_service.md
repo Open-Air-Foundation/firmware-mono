@@ -32,6 +32,7 @@ outlive the service.
 | `start()` | Create the worker and register native interrupt handlers |
 | `stop()` | Join the worker and remove its interrupt handlers |
 | `pause()` / `resume()` | Suppress or resume event posting |
+| `set_touch_sensitivity()` | Request a new CAP1203 gain and threshold; the worker writes them, so no other task touches the sensor |
 
 ### Board Configuration
 

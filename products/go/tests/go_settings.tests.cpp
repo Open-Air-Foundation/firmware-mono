@@ -153,7 +153,7 @@ private:
   std::size_t _write_attempt_count = 0;
 };
 
-static constexpr std::size_t GO_SETTINGS_WRITE_COUNT = 35;
+static constexpr std::size_t GO_SETTINGS_WRITE_COUNT = 37;
 
 // ============================================================================
 // Defaults — load from empty store returns struct defaults
@@ -1259,4 +1259,44 @@ TEST_CASE("retired Always On GPS setting falls back to tracking without a load-t
   REQUIRE(store.get_int("gpm", stored_mode) == ConfigStoreResult::OK);
   CHECK(stored_mode == 1);
   CHECK(load_go_settings(store).gps_mode == GpsMode::OnWhenTracking);
+}
+
+TEST_CASE("touch gain and threshold persist as a pair", "[settings][touch]") {
+  FakeConfigStore store;
+  CHECK(load_go_settings(store).touch_sense == TOUCH_SENSE_DEFAULT);
+  CHECK(load_go_settings(store).touch_threshold == TOUCH_THRESHOLD_DEFAULT);
+
+  GoSettings settings{};
+  settings.touch_sense = 4;
+  settings.touch_threshold = 19;
+  CHECK_FALSE(settings.equals(GoSettings{}));
+  REQUIRE(save_go_settings(store, settings));
+  CHECK(load_go_settings(store).equals(settings));
+
+  // Either half missing or out of range restores both: 8x under the release
+  // threshold would leave the pads dead.
+  for (const auto &bad : {std::pair{"tsen", 8}, std::pair{"tsen", -1}, std::pair{"tthr", 0},
+                          std::pair{"tthr", 128}}) {
+    CAPTURE(bad.first, bad.second);
+    REQUIRE(save_go_settings(store, settings));
+    REQUIRE(store.set_int(bad.first, bad.second) == ConfigStoreResult::OK);
+    CHECK(load_go_settings(store).equals(GoSettings{}));
+  }
+  FakeConfigStore partial;
+  REQUIRE(partial.set_int("tsen", 4) == ConfigStoreResult::OK);
+  CHECK(load_go_settings(partial).touch_sense == TOUCH_SENSE_DEFAULT);
+
+  settings.touch_threshold = 0;
+  CHECK_FALSE(is_go_settings_valid(settings));
+  settings.touch_threshold = 19;
+  settings.touch_sense = 8;
+  CHECK_FALSE(is_go_settings_valid(settings));
+}
+
+TEST_CASE("a touch tuning request is taken once", "[settings][touch]") {
+  FakeConfigStore store;
+  CHECK_FALSE(take_touch_tune_request(store));
+  REQUIRE(save_touch_tune_request(store));
+  CHECK(take_touch_tune_request(store));
+  CHECK_FALSE(take_touch_tune_request(store));
 }

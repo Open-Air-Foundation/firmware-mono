@@ -82,6 +82,9 @@ GpsAidingData gps_aiding_data{};
 // --- InputService ---
 bool input_started = false;
 bool input_stopped = false;
+uint8_t touch_sensitivity = 0;
+uint8_t touch_threshold = 0;
+uint32_t touch_sensitivity_count = 0;
 
 // --- LedService ---
 uint32_t led_back_solid_count = 0;
@@ -366,6 +369,9 @@ void reset() {
 
   input_started = false;
   input_stopped = false;
+  touch_sensitivity = 0;
+  touch_threshold = 0;
+  touch_sensitivity_count = 0;
 
   led_back_solid_count = 0;
   led_back_restore_brightness_count = 0;
@@ -690,6 +696,11 @@ void InputService::stop() { test_spy::input_stopped = true; }
 
 void InputService::pause() {}
 void InputService::resume() {}
+void InputService::set_touch_sensitivity(uint8_t sensitivity, uint8_t threshold) {
+  test_spy::touch_sensitivity = sensitivity;
+  test_spy::touch_threshold = threshold;
+  ++test_spy::touch_sensitivity_count;
+}
 
 // ============================================================================
 // StorageService stubs

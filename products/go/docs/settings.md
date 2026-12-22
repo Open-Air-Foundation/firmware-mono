@@ -55,6 +55,8 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 | `back_led_indicator` | `"bli"` | `int` (stored) / `BackLedIndicator` (in struct) | `Aqi` (0) | 0 .. 1 | Back LED indicator: AQI / CO2 |
 | `back_led_brightness` | `"blb"` | `int` (stored) / `LedBrightness` (in struct) | `Off` (0) | 0 .. 3 | Back LED brightness: Off / Dim / Mid / Bright |
 | `touch_led_intensity` | `"tlb"` | `int` (stored) / `TouchLedIntensity` (in struct) | `Off` (0) | 0 .. 2 | Touch feedback LED intensity: Off / Dim / Bright |
+| `touch_sense` | `"tsen"` | `int` | `0` | 0 .. 7 | CAP1203 `DELTA_SENSE` code; gain is 128 >> code (0 = 128x, 4 = 8x, 7 = 1x) |
+| `touch_threshold` | `"tthr"` | `int` | `64` | 1 .. 127 | CAP1203 touch threshold in counts, the same for the three pads |
 | `buzzer_enabled` | `"bv"` | `bool` | `false` | — | Enable ordinary audible feedback; diagnostics can temporarily override it |
 
 ### GPS and Connectivity Preferences
@@ -81,6 +83,11 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 
 Missing or invalid `bli` defaults to AQI. Indicator and brightness persist
 independently.
+
+`touch_sense` and `touch_threshold` are only valid as a pair. A missing or
+out-of-range half loads the defaults for both. They are set from the device menu
+or by Auto Tune; BLE, cloud, and the Local Server do not expose them. Auto Tune
+uses `ttun`, a boolean one-shot request that boot clears before the run.
 
 Touch LED intensity defaults to Off. On V2, its UI control is hidden, BLE and
 local-server writes are rejected, and cloud updates ignore the field. The NVS

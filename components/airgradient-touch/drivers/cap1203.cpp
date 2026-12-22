@@ -167,6 +167,10 @@ bool CAP1203::clear_interrupt() {
   return _read_reg(REG_GENERAL_STATUS, status);
 }
 
+bool CAP1203::set_sensitivity(uint8_t sensitivity, uint8_t threshold) {
+  return set_delta_sense(sensitivity) && set_threshold(threshold);
+}
+
 bool CAP1203::set_delta_sense(uint8_t code) {
   if (code > 7) {
     return false;

@@ -258,6 +258,8 @@ private:
   /// waits for e-paper completion; this intentionally slows final shutdown so
   /// the user sees the reason screen and BLE disconnect notice can drain.
   static constexpr uint32_t SHUTDOWN_POWER_OFF_SETTLE_MS = 500;
+  // Lets the PM-sleep and LED-off commands land before the ESP32 resets.
+  static constexpr uint32_t TOUCH_TUNE_SETTLE_MS = 500;
   /// Post-paint dwell for the STA bring-up result Info frame (Connected!
   /// on success, "Wi-Fi failed" on failure) before leaving the page.
   static constexpr uint32_t STA_RESULT_HOLD_MS = 1000;
@@ -326,6 +328,10 @@ private:
   /// Boot-button manufacturing shortcut: skip onboarding and enter
   /// Stationary ephemerally (no NVS persist) for production testing.
   void enter_manufacturing_mode();
+  /// Persist a touch tuning request and reboot into the guided run, which
+  /// saves its result and reboots back.  Refused while tracking.
+  void start_touch_tune();
+
   /// Persist a fuel-gauge learning run (stage=Charge, cycle=1) and reboot into
   /// the dedicated factory path after Hardware Test menu confirmation.
   /// Never returns on hardware.

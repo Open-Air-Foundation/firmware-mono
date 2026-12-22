@@ -2,6 +2,7 @@
 #include "go_display_chart.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "common.h"
@@ -49,6 +50,11 @@ static constexpr uint8_t LED_INDICATOR_COUNT = 2;
 static const char *const TOUCH_LED_OPTIONS[] = {"Off", "Dim", "Bright"};
 static constexpr uint8_t TOUCH_LED_COUNT = 3;
 
+static constexpr uint8_t TOUCH_GAIN_COUNT = TOUCH_SENSE_MAX + 1;
+static constexpr uint8_t TOUCH_THRESHOLD_OPTIONS[] = {8, 12, 18, 24, 32, 48, 64, 96};
+static constexpr uint8_t TOUCH_THRESHOLD_COUNT =
+    sizeof(TOUCH_THRESHOLD_OPTIONS) / sizeof(TOUCH_THRESHOLD_OPTIONS[0]);
+
 static const char *const BUZZER_OPTIONS[] = {"Off", "On"};
 static constexpr uint8_t BUZZER_COUNT = 2;
 
@@ -94,11 +100,13 @@ static constexpr uint8_t MENU_SETTINGS = 2;
 static constexpr uint8_t SETTINGS_OPERATIONS = 2;
 static constexpr uint8_t SETTINGS_WIFI = 3;
 static constexpr uint8_t SETTINGS_DISPLAY_TOUCH = 4;
-static constexpr uint8_t SETTINGS_SETUP_GUIDE = 5;
-static constexpr uint8_t SETTINGS_ABOUT = 6;
-static constexpr uint8_t SETTINGS_HARDWARE_TEST = 7;
-static constexpr uint8_t SETTINGS_CLEAR_DATA = 8;
-static constexpr uint8_t SETTINGS_TOTAL = 9;        // indices 0..8
+static constexpr uint8_t SETTINGS_TOUCH = 5;
+static constexpr uint8_t SETTINGS_SETUP_GUIDE = 6;
+static constexpr uint8_t SETTINGS_ABOUT = 7;
+static constexpr uint8_t SETTINGS_HARDWARE_TEST = 8;
+static constexpr uint8_t SETTINGS_CLEAR_DATA = 9;
+static constexpr uint8_t SETTINGS_TOTAL = 10; // indices 0..9
+static_assert(SETTINGS_TOTAL <= MAX_LIST_ROWS);
 static constexpr uint8_t TAG_LIST_TOTAL = 12;       // indices 0..11
 static constexpr uint8_t MAIN_MENU_TOTAL = 3;       // indices 0..2
 static constexpr uint8_t CONFIRM_TOTAL = 5;         // indices 0..4
@@ -170,6 +178,30 @@ static int measure_interval_option_index(int seconds) {
 static bool is_custom_measure_interval(int seconds) {
   return measure_interval_option_index(seconds) < 0;
 }
+
+/// Return the option index of an exact threshold match, or -1 for a value that
+/// Auto Tune measured.
+static int touch_threshold_option_index(uint8_t threshold) {
+  for (uint8_t i = 0; i < TOUCH_THRESHOLD_COUNT; ++i) {
+    if (TOUCH_THRESHOLD_OPTIONS[i] == threshold)
+      return i;
+  }
+  return -1;
+}
+
+/// Threshold option that asks for about the same touch at gain @p to as
+/// @p threshold does at gain @p from.
+static uint8_t equivalent_threshold_option(uint8_t from, uint8_t threshold, uint8_t to) {
+  const int target = from >= to ? threshold << (from - to) : threshold >> (to - from);
+  uint8_t best = 0;
+  for (uint8_t i = 1; i < TOUCH_THRESHOLD_COUNT; ++i) {
+    if (abs(TOUCH_THRESHOLD_OPTIONS[i] - target) < abs(TOUCH_THRESHOLD_OPTIONS[best] - target))
+      best = i;
+  }
+  return best;
+}
+
+static int touch_gain(uint8_t sense) { return 128 >> sense; }
 
 static uint8_t measure_interval_option_start(bool idle) {
   const int minimum = idle ? IDLE_INTERVAL_SECONDS_MIN : TRACKING_INTERVAL_SECONDS_MIN;
@@ -259,6 +291,7 @@ UIActionResult UIManager::handle_input(InputSource source, InputType type) {
   case Screen::WifiSettings:
   case Screen::Operations:
   case Screen::DisplayTouch:
+  case Screen::TouchSettings:
     return dispatch_settings_group(source, type);
   case Screen::SettingsChoice:
     return dispatch_settings_choice(source, type);
@@ -362,6 +395,7 @@ DisplayValues UIManager::build_values(const BuildContext &ctx) const {
   case Screen::WifiSettings:
   case Screen::Operations:
   case Screen::DisplayTouch:
+  case Screen::TouchSettings:
     populate_settings_group_rows(v);
     break;
   case Screen::SettingsChoice:
@@ -477,6 +511,7 @@ bool UIManager::is_on_menu_screen() const {
   case Screen::WifiSettings:
   case Screen::Operations:
   case Screen::DisplayTouch:
+  case Screen::TouchSettings:
   case Screen::SettingsChoice:
   case Screen::TagList:
   case Screen::Confirm:
@@ -555,6 +590,17 @@ void UIManager::sync_settings(const GoSettings &s) {
     sync_choice_scroll();
   }
 
+  if (_setting_touch_sense != s.touch_sense || _setting_touch_threshold != s.touch_threshold) {
+    _setting_touch_sense = static_cast<uint8_t>(s.touch_sense);
+    _setting_touch_threshold = static_cast<uint8_t>(s.touch_threshold);
+    _pending_touch_sense = _setting_touch_sense;
+    if (_screen == Screen::SettingsChoice && (_editing_setting_id == SettingId::TouchGain ||
+                                              _editing_setting_id == SettingId::TouchThreshold)) {
+      _settings_choice_index = (uint8_t)(2 + setting_current_option(_editing_setting_id));
+      sync_choice_scroll();
+    }
+  }
+
   // GPS mode
   switch (s.gps_mode) {
   case GpsMode::AlwaysOff:
@@ -617,6 +663,8 @@ void UIManager::apply_to_settings(GoSettings &settings) const {
   settings.back_led_brightness = static_cast<LedBrightness>(_setting_back_led_brightness);
   settings.back_led_indicator = static_cast<BackLedIndicator>(_setting_back_led_indicator);
   settings.touch_led_intensity = static_cast<TouchLedIntensity>(_setting_touch_led);
+  settings.touch_sense = _setting_touch_sense;
+  settings.touch_threshold = _setting_touch_threshold;
   settings.buzzer_enabled = (_setting_buzzer_volume == 1);
   settings.local_server_enabled = (_setting_local_server == 1);
 }
@@ -806,6 +854,10 @@ void UIManager::navigate_back() {
     _screen = Screen::Settings;
     _settings_index = SETTINGS_DISPLAY_TOUCH;
     break;
+  case Screen::TouchSettings:
+    _screen = Screen::Settings;
+    _settings_index = SETTINGS_TOUCH;
+    break;
   case Screen::SettingsChoice:
     _screen = _choice_parent;
     break;
@@ -875,6 +927,7 @@ void UIManager::open_settings_choice(SettingId setting_id) {
   _editing_setting_id = setting_id;
   _choice_parent = _screen;
   _screen = Screen::SettingsChoice;
+  _pending_touch_sense = _setting_touch_sense;
   // Pre-select the currently active option.
   _settings_choice_index = (uint8_t)(2 + setting_current_option(setting_id));
   sync_choice_scroll();
@@ -1001,6 +1054,8 @@ const UIManager::SettingId *UIManager::group_items(Screen screen, uint8_t &count
       SettingId::AltitudeUnit,     SettingId::PmDisplay,
       SettingId::BackLedIndicator, SettingId::BackLedBrightness,
       SettingId::TouchLed};
+  static constexpr SettingId TOUCH[] = {SettingId::TouchAutoTune, SettingId::TouchGain,
+                                        SettingId::TouchThreshold};
   static_assert(sizeof(OPERATIONS) / sizeof(OPERATIONS[0]) + 2 <= MAX_LIST_ROWS);
   static_assert(sizeof(DISPLAY_TOUCH) / sizeof(DISPLAY_TOUCH[0]) + 2 <= MAX_LIST_ROWS);
 
@@ -1019,8 +1074,17 @@ const UIManager::SettingId *UIManager::group_items(Screen screen, uint8_t &count
     }
     return DISPLAY_TOUCH;
   }
+  if (screen == Screen::TouchSettings) {
+    count = sizeof(TOUCH) / sizeof(TOUCH[0]);
+    return TOUCH;
+  }
   count = 0;
   return nullptr;
+}
+
+bool UIManager::touch_threshold_is_custom() const {
+  return _pending_touch_sense == _setting_touch_sense &&
+         touch_threshold_option_index(_setting_touch_threshold) < 0;
 }
 
 uint8_t UIManager::setting_option_count(SettingId setting_id) const {
@@ -1056,6 +1120,10 @@ uint8_t UIManager::setting_option_count(SettingId setting_id) const {
     return LED_INDICATOR_COUNT;
   case SettingId::TouchLed:
     return TOUCH_LED_COUNT;
+  case SettingId::TouchGain:
+    return TOUCH_GAIN_COUNT;
+  case SettingId::TouchThreshold:
+    return (uint8_t)(TOUCH_THRESHOLD_COUNT + (touch_threshold_is_custom() ? 1 : 0));
   case SettingId::Buzzer:
     return BUZZER_COUNT;
   case SettingId::LocalServer:
@@ -1097,6 +1165,15 @@ uint8_t UIManager::setting_current_option(SettingId setting_id) const {
     return _setting_back_led_indicator;
   case SettingId::TouchLed:
     return _setting_touch_led;
+  case SettingId::TouchGain:
+    return _setting_touch_sense;
+  case SettingId::TouchThreshold:
+    if (_pending_touch_sense != _setting_touch_sense)
+      return equivalent_threshold_option(_setting_touch_sense, _setting_touch_threshold,
+                                         _pending_touch_sense);
+    return touch_threshold_is_custom()
+               ? 0
+               : (uint8_t)touch_threshold_option_index(_setting_touch_threshold);
   case SettingId::Buzzer:
     return _setting_buzzer_volume;
   case SettingId::LocalServer:
@@ -1162,6 +1239,17 @@ void UIManager::apply_setting_choice(uint8_t option_index) {
     break;
   case SettingId::TouchLed:
     _setting_touch_led = option_index;
+    break;
+  case SettingId::TouchThreshold:
+    if (touch_threshold_is_custom()) {
+      if (option_index == 0)
+        break;
+      --option_index;
+    }
+    if (option_index < TOUCH_THRESHOLD_COUNT) {
+      _setting_touch_sense = _pending_touch_sense;
+      _setting_touch_threshold = TOUCH_THRESHOLD_OPTIONS[option_index];
+    }
     break;
   case SettingId::Buzzer:
     _setting_buzzer_volume = option_index;
@@ -1292,6 +1380,9 @@ UIActionResult UIManager::dispatch_settings(InputSource source, InputType type) 
     case SETTINGS_DISPLAY_TOUCH:
       open_settings_group(Screen::DisplayTouch);
       break;
+    case SETTINGS_TOUCH:
+      open_settings_group(Screen::TouchSettings);
+      break;
     case SETTINGS_SETUP_GUIDE:
       show_getting_started(/*from_boot=*/false);
       break;
@@ -1335,7 +1426,7 @@ UIActionResult UIManager::dispatch_settings_group(InputSource source, InputType 
       navigate_back();
     } else if (_group_index < count + 2) {
       const SettingId setting = items[_group_index - 2];
-      if (setting == SettingId::Co2Calibration)
+      if (setting == SettingId::Co2Calibration || setting == SettingId::TouchAutoTune)
         open_confirm(setting);
       else
         open_settings_choice(setting);
@@ -1384,6 +1475,12 @@ UIActionResult UIManager::dispatch_settings_choice(InputSource source, InputType
         apply_setting_choice(option_index);
         result.action = UIAction::PlayMelody;
         result.melody = static_cast<MelodySelect>(option_index + 1);
+      } else if (_editing_setting_id == SettingId::TouchGain) {
+        // Straight on to the threshold for this gain; the pair is applied there.
+        _pending_touch_sense = option_index;
+        _editing_setting_id = SettingId::TouchThreshold;
+        _settings_choice_index = (uint8_t)(2 + setting_current_option(_editing_setting_id));
+        sync_choice_scroll();
       } else {
         apply_setting_choice(option_index);
         result.action = UIAction::SettingsChanged;
@@ -1452,6 +1549,8 @@ UIActionResult UIManager::dispatch_confirm(InputSource source, InputType type) {
       } else if (_confirm_source_setting == SettingId::FgLearning) {
         // Orchestrator writes factory state and reboots into FG learning.
         result.action = UIAction::ArmFgLearning;
+      } else if (_confirm_source_setting == SettingId::TouchAutoTune) {
+        result.action = UIAction::StartTouchTune;
       }
       break;
     case 2: // Question label — non-selectable, do nothing
@@ -1881,6 +1980,7 @@ void UIManager::populate_settings_rows(DisplayValues &v) const {
   copy_row(v, SETTINGS_OPERATIONS, "Operations", false);
   copy_row(v, SETTINGS_WIFI, "Wi-Fi", false);
   copy_row(v, SETTINGS_DISPLAY_TOUCH, "Display & Touch", false);
+  copy_row(v, SETTINGS_TOUCH, "Touch Sensor", false);
   copy_row(v, SETTINGS_SETUP_GUIDE, "Setup Guide", false);
   copy_row(v, SETTINGS_ABOUT, "About Device", false);
   copy_row(v, SETTINGS_HARDWARE_TEST, "Hardware Test", false);
@@ -1952,6 +2052,15 @@ void UIManager::populate_settings_group_rows(DisplayValues &v) const {
     case SettingId::TouchLed:
       (void)snprintf(label, sizeof(label), "Touch LED: %s", TOUCH_LED_OPTIONS[_setting_touch_led]);
       break;
+    case SettingId::TouchAutoTune:
+      (void)snprintf(label, sizeof(label), "Auto Tune");
+      break;
+    case SettingId::TouchGain:
+      (void)snprintf(label, sizeof(label), "Gain: %dx", touch_gain(_setting_touch_sense));
+      break;
+    case SettingId::TouchThreshold:
+      (void)snprintf(label, sizeof(label), "Threshold: %u", _setting_touch_threshold);
+      break;
     case SettingId::Buzzer:
       (void)snprintf(label, sizeof(label), "Buzzer: %s", BUZZER_OPTIONS[_setting_buzzer_volume]);
       break;
@@ -1969,6 +2078,11 @@ void UIManager::populate_settings_group_rows(DisplayValues &v) const {
   }
   v.list.row_count = (uint8_t)(2 + count);
   v.list.selected_row = _group_index;
+  if (_screen == Screen::TouchSettings) {
+    // The way out when a setting leaves the pads dead; not selectable.
+    copy_row(v, v.list.row_count++, "Ghost or dead pads?", true);
+    copy_row(v, v.list.row_count++, "Tap BOOT to tune", true);
+  }
 }
 
 void UIManager::populate_settings_choice_rows(DisplayValues &v) const {
@@ -1979,6 +2093,12 @@ void UIManager::populate_settings_choice_rows(DisplayValues &v) const {
   if (_editing_setting_id == SettingId::IdleInterval ||
       _editing_setting_id == SettingId::TrackingInterval) {
     populate_measure_interval_choice_rows(v);
+    return;
+  }
+
+  if (_editing_setting_id == SettingId::TouchGain ||
+      _editing_setting_id == SettingId::TouchThreshold) {
+    populate_touch_choice_rows(v);
     return;
   }
 
@@ -2072,6 +2192,36 @@ void UIManager::populate_measure_interval_choice_rows(DisplayValues &v) const {
   v.list.selected_row = display_row(_settings_choice_index, _settings_choice_scroll_start);
 }
 
+void UIManager::populate_touch_choice_rows(DisplayValues &v) const {
+  const bool gain_list = _editing_setting_id == SettingId::TouchGain;
+  const bool has_custom = !gain_list && touch_threshold_is_custom();
+  const uint8_t option_count = setting_option_count(_editing_setting_id);
+  uint8_t visible = 0;
+
+  for (uint8_t i = 0; i < PAGE_SIZE && (_settings_choice_scroll_start + i) < option_count; ++i) {
+    const uint8_t option_index = (uint8_t)(_settings_choice_scroll_start + i);
+    char label[48];
+    if (gain_list) {
+      (void)snprintf(label, sizeof(label), "%dx%s", touch_gain(option_index),
+                     option_index == TOUCH_SENSE_DEFAULT ? " (default)" : "");
+    } else if (has_custom && option_index == 0) {
+      (void)snprintf(label, sizeof(label), "%dx / %u (now)", touch_gain(_pending_touch_sense),
+                     _setting_touch_threshold);
+    } else {
+      const uint8_t threshold = TOUCH_THRESHOLD_OPTIONS[option_index - (has_custom ? 1 : 0)];
+      const bool is_default =
+          _pending_touch_sense == TOUCH_SENSE_DEFAULT && threshold == TOUCH_THRESHOLD_DEFAULT;
+      (void)snprintf(label, sizeof(label), "%dx / %u%s", touch_gain(_pending_touch_sense),
+                     threshold, is_default ? " (default)" : "");
+    }
+    copy_row(v, (uint8_t)(2 + visible), label, false);
+    ++visible;
+  }
+
+  v.list.row_count = (uint8_t)(2 + visible);
+  v.list.selected_row = display_row(_settings_choice_index, _settings_choice_scroll_start);
+}
+
 void UIManager::populate_about_rows(DisplayValues &v) const {
   copy_row(v, 0, "Exit", false);
   copy_row(v, 1, "Back", false);
@@ -2096,6 +2246,8 @@ void UIManager::populate_confirm_rows(DisplayValues &v) const {
     question = "Calibrate CO2?";
   } else if (_confirm_source_setting == SettingId::FgLearning) {
     question = "Start Battery Calibration?";
+  } else if (_confirm_source_setting == SettingId::TouchAutoTune) {
+    question = "Start Auto Tune?";
   }
   copy_row(v, 2, question, true); // non-selectable
 

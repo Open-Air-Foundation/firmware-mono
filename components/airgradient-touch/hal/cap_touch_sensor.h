@@ -67,6 +67,12 @@ public:
   // Returns false if unsupported or if the operation failed.
   virtual bool calibrate(uint8_t channel_mask) { return false; }
 
+  // Changes the gain and the touch threshold of every channel in place.
+  // sensitivity is the driver's own gain code; threshold is in delta counts.
+  // Call from the task that reads the sensor. Returns false if unsupported,
+  // out of range, or if a write failed.
+  virtual bool set_sensitivity(uint8_t sensitivity, uint8_t threshold) { return false; }
+
   // Clears the hardware interrupt line after a touch event has been processed.
   // Driver-specific implementations (e.g. CAP1203) override this method.
   // Default: no-op, returns true.

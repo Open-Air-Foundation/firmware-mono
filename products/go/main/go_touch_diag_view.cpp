@@ -178,16 +178,18 @@ void draw_results(u8g2_t *u, const TouchDiagView &v) {
   right(u, u8g2_font_helvR08_tr, X1, 177, buf);
   if (ghost) {
     banner(u, u8g2_font_helvB08_tf, 181, 14, 192, "GHOST ON FW 1.4.0");
-  } else {
-    centered(u, u8g2_font_helvB08_tf, W / 2, 192, "Reset to run again");
   }
+  centered(u, u8g2_font_helvB08_tf, W / 2, ghost ? 206 : 194,
+           v.saved ? "Saved to Settings"
+           : ok    ? "SAVE FAILED"
+                   : "Settings not changed");
 }
 
 void draw_error(u8g2_t *u, const TouchDiagView &v) {
   banner(u, u8g2_font_helvB14_tf, 70, 28, 91, "STOPPED");
   centered(u, u8g2_font_helvB12_tf, W / 2, 124, v.error_title);
   centered(u, u8g2_font_helvR08_tr, W / 2, 144, v.error_hint);
-  centered(u, u8g2_font_helvR08_tr, W / 2, 158, "Then reset to run again");
+  centered(u, u8g2_font_helvR08_tr, W / 2, 158, "Settings not changed");
 }
 
 } // namespace
@@ -221,9 +223,10 @@ const char *touch_verdict_text(TouchGainVerdict v) {
 
 void draw_touch_diag(u8g2_t *u, const TouchDiagView &v) {
   u8g2_SetDrawColor(u, INK);
-  text(u, u8g2_font_helvB08_tf, X0, 13, "TOUCH TEST");
+  text(u, u8g2_font_helvB08_tf, X0, 13, "TOUCH TUNING");
   right(u, u8g2_font_helvR08_tr, X1, 13, v.board);
   rule(u, 17);
+  centered(u, u8g2_font_helvR08_tr, W / 2, 247, "Power button: exit");
 
   switch (v.page) {
   case TouchDiagView::Page::HandsOff:

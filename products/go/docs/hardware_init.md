@@ -185,7 +185,7 @@ compiler configuration; callers must satisfy prerequisites regardless of it.
 | Factory | Returns | Prerequisites | Notes |
 |---|---|---|---|
 | `new_gps_driver()` | `GpsDriver *` | — | Allocates serial + driver (process lifetime) |
-| `new_touch_sensor()` | `CapTouchSensor *` | Buses | Allocates + calls `init()`, logs failure |
+| `new_touch_sensor()` | `CapTouchSensor *` | Buses | Allocates + calls `init()`, applies the saved gain and threshold, logs failure |
 | `new_accel_sensor()` | `AccelSensor *` | Buses | Probes LIS2DH12 on both boards; returns null on failure |
 
 `input_config()` supplies board-specific touch wiring and channel mapping.
@@ -252,6 +252,21 @@ has completed and which lock state to apply.
 | `initial_lock_state` | `LockState` | `Locked` | Initial lock state for orchestrator |
 | `display_snapshot` | `const RtcDisplaySnapshot *` | `nullptr` | Stale display values for seeding |
 | `fast_path_measures` | `const MeasuresAGo *` | `nullptr` | Fresh measurement from fast path |
+
+## Touch Tuning Run
+
+Settings → Touch Sensor → Auto Tune, or a Boot short press, saves a one-shot
+request and reboots. `GoApp::run()` checks it after fuel-gauge learning and
+before wake handling. It clears the request first, so a reset during the run
+boots normally, then calls `run_touch_diag()` with only the buses initialized. The fan, LEDs, sensors, and
+radios stay off because their switching disturbs a capacitance measurement, and
+the e-paper refreshes only between presses.
+
+Each gain starts with five seconds of hands off, then a new baseline calibration
+of all three pads. The run steps the gain down from 128x until every pad reads
+cleanly, saves the gain and threshold when a gain passes, and shows the result.
+Any other outcome leaves the settings unchanged. The Power button restarts the device at any time;
+the result page restarts it after five minutes.
 
 ## Interactive Boot (GoApp::run_interactive)
 

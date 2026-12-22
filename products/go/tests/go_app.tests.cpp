@@ -300,12 +300,17 @@ static const gpio::Hal stub_gpio_hal{stub_gpio_hal_operations};
 class EmptyConfigStore : public ConfigStore {
 public:
   bool tracking_start = false;
+  bool touch_tune = false;
   bool fail_tracking_write = false;
   bool fail_commit = false;
   bool tracking_committed = false;
   ConfigStoreResult get_int(const char *, int &) override { return ConfigStoreResult::NOT_FOUND; }
   ConfigStoreResult get_bool(const char *key, bool &out) override {
     if (std::string(key) == "trk_start" && tracking_start) {
+      out = true;
+      return ConfigStoreResult::OK;
+    }
+    if (std::string(key) == "ttun" && touch_tune) {
       out = true;
       return ConfigStoreResult::OK;
     }
@@ -319,6 +324,10 @@ public:
   }
   ConfigStoreResult set_int(const char *, int) override { return ConfigStoreResult::ERROR; }
   ConfigStoreResult set_bool(const char *key, bool value) override {
+    if (std::string(key) == "ttun") {
+      touch_tune = value;
+      return ConfigStoreResult::OK;
+    }
     if (std::string(key) != "trk_start" || fail_tracking_write) {
       return ConfigStoreResult::ERROR;
     }
@@ -590,6 +599,7 @@ public:
     call_log.push_back("new_touch_sensor");
     return &_touch;
   }
+  void run_touch_diag() override { call_log.push_back("run_touch_diag"); }
   AccelSensor *new_accel_sensor() override {
     call_log.push_back("new_accel_sensor");
     return nullptr;
@@ -823,6 +833,33 @@ TEST_CASE("GoApp::run: V2 starts the normal application", "[board][efuse]") {
   CHECK(board.bms_init_called);
   CHECK(board.fuel_gauge_init_called);
   CHECK(board.sensors_called);
+  CHECK(test_spy::orchestrator_run_called);
+}
+
+TEST_CASE("GoApp::run: a touch tuning request runs once, before anything else is powered",
+          "[GoApp][touch]") {
+  for (const auto cause : {WakeCause::PowerOn, WakeCause::Timer, WakeCause::Button}) {
+    test_spy::reset();
+    test_spy::wake_cause = cause;
+    MockBoard board;
+    auto &store = static_cast<EmptyConfigStore &>(board.config_store());
+    store.touch_tune = true;
+    GoApp app(board);
+
+    app.run();
+    CHECK(board.call_index("run_touch_diag") >= 0);
+    CHECK(board.buses_init_called);
+    CHECK_FALSE(board.bms_init_called);
+    CHECK_FALSE(board.sensors_called);
+    CHECK_FALSE(test_spy::orchestrator_run_called);
+    CHECK_FALSE(store.touch_tune); // a reset during the run boots normally
+  }
+
+  test_spy::reset();
+  MockBoard board;
+  GoApp app(board);
+  app.run();
+  CHECK(board.call_index("run_touch_diag") == -1);
   CHECK(test_spy::orchestrator_run_called);
 }
 
