@@ -61,7 +61,7 @@ struct CorrectionFixture : EventQueueFixture {
   }
 
   void show(ui_model::View view) {
-    while (shown().page != static_cast<uint8_t>(view)) {
+    while (shown().marks.current != static_cast<uint8_t>(view)) {
       press(TouchPad::Right);
     }
   }
@@ -318,10 +318,10 @@ TEST_CASE_METHOD(CorrectionFixture,
   REQUIRE(settings.update(SettingsSource::Local, target) == SettingsUpdateResult::Applied);
   publish({.type = SensorType::TempHum, .temp_hum = {22.0f, 50.0f}});
   publish({.type = SensorType::PM, .pm = {.pm_25 = 20.0f}});
-  rtos.now_ms = UIManager::BUCKET_MS / 2;
+  rtos.now_ms = UIManager::bucket_ms(0) / 2;
   publish({.type = SensorType::TempHum, .temp_hum = {22.0f, 70.0f}});
   REQUIRE(shown().readings.pm_a.pm_25 == Catch::Approx(compensated ? 10.196f : 20.0f));
-  close_bucket(UIManager::BUCKET_MS);
+  close_bucket(UIManager::bucket_ms(0));
   const auto pm = plot(ui_model::View::Pm25Trend);
   REQUIRE(pm.count == 1);
   CHECK(pm.points[0] == (compensated ? 11 : 20)); // Raw PM20 and raw RH60 for this point.
@@ -340,12 +340,12 @@ TEST_CASE_METHOD(CorrectionFixture, "Correction changes preserve history and ope
   publish({.type = SensorType::CO2, .co2 = {600}});
   publish({.type = SensorType::PM, .pm = {.pm_25 = 10.0f, .pm_03_pc = 1000.0f}});
   publish({.type = SensorType::TempHum, .temp_hum = {20.0f, 40.0f}});
-  close_bucket(UIManager::BUCKET_MS);
+  close_bucket(UIManager::bucket_ms(0));
   REQUIRE(plot(ui_model::View::Co2Trend).count == 1);
   REQUIRE(plot(ui_model::View::Pm25Trend).count == 1);
   REQUIRE(plot(ui_model::View::TempTrend).count == 1);
   REQUIRE(plot(ui_model::View::RhTrend).count == 1);
-  rtos.now_ms = UIManager::BUCKET_MS + 1;
+  rtos.now_ms = UIManager::bucket_ms(0) + 1;
   publish({.type = SensorType::CO2, .co2 = {700}});
   publish({.type = SensorType::PM, .pm = {.pm_25 = 20.0f, .pm_03_pc = 1000.0f}});
   publish({.type = SensorType::TempHum, .temp_hum = {30.0f, 50.0f}});
@@ -388,7 +388,7 @@ TEST_CASE_METHOD(CorrectionFixture, "Correction changes preserve history and ope
   CHECK(plot(ui_model::View::RhTrend).points[0] == expected_rh[0]);
   CHECK(plot(ui_model::View::Co2Trend).points[0] == 600);
 
-  close_bucket(2 * UIManager::BUCKET_MS);
+  close_bucket(2 * UIManager::bucket_ms(0));
   const auto pm = plot(ui_model::View::Pm25Trend);
   REQUIRE(pm.count == 2);
   CHECK(pm.points[0] == expected_pm[0]);
@@ -412,7 +412,7 @@ TEST_CASE_METHOD(CorrectionFixture,
   REQUIRE(settings.update(SettingsSource::Local, correction_settings(false)) ==
           SettingsUpdateResult::Applied);
   publish({.type = SensorType::PM, .pm = {.pm_25 = 10.0f}});
-  close_bucket(UIManager::BUCKET_MS);
+  close_bucket(UIManager::bucket_ms(0));
   auto target = settings.data();
   target.corrections.pm25.correction.scaling_factor = 3.0f;
   REQUIRE(settings.update(SettingsSource::Local, target) == SettingsUpdateResult::Applied);
@@ -427,13 +427,13 @@ TEST_CASE_METHOD(CorrectionFixture,
   CHECK(shown().readings.pm_a.pm_25 == 30.0f);
   CHECK(plot(ui_model::View::Pm25Trend).count == 1);
   CHECK(plot(ui_model::View::Pm25Trend).points[0] == 30);
-  close_bucket(2 * UIManager::BUCKET_MS);
+  close_bucket(2 * UIManager::bucket_ms(0));
   pm = plot(ui_model::View::Pm25Trend);
   REQUIRE(pm.count == 2);
   CHECK(pm.points[0] == 30);
   CHECK(pm.points[1] == Plot::GAP); // Display refresh is not a new measurement.
   publish({.type = SensorType::PM, .pm = {.pm_25 = 20.0f}});
-  close_bucket(3 * UIManager::BUCKET_MS);
+  close_bucket(3 * UIManager::bucket_ms(0));
   pm = plot(ui_model::View::Pm25Trend);
   REQUIRE(pm.count == 3);
   CHECK(pm.points[0] == 30);
@@ -447,7 +447,7 @@ TEST_CASE_METHOD(CorrectionFixture, "OneOpenAir records gaps for unavailable cor
   target.corrections.pm25.algorithm = "custom";
   REQUIRE(settings.update(SettingsSource::Local, target) == SettingsUpdateResult::Applied);
   publish({.type = SensorType::PM, .pm = {.pm_25 = 10.0f}});
-  close_bucket(UIManager::BUCKET_MS);
+  close_bucket(UIManager::bucket_ms(0));
   const auto pm = plot(ui_model::View::Pm25Trend);
   REQUIRE(pm.count == 1);
   CHECK(pm.points[0] == Plot::GAP);
@@ -459,3 +459,60 @@ TEST_CASE_METHOD(CorrectionFixture, "OneOpenAir records gaps for unavailable cor
 }
 
 } // namespace
+
+TEST_CASE_METHOD(EventQueueFixture, "OneOpenAir loads settings at start and saves changes",
+                 "[oneopenair][orchestrator]") {
+  PeriodicTimer timer([] {});
+  Sensors sensors{};
+  SensorProducer sensor_producer(events, sensors);
+  LedService led_service;
+  const gpio::Operations gpio_ops{};
+  TouchService touch_service(gpio::Hal{gpio_ops});
+  DisplayService display_service;
+  FakeConfigStore store;
+  store.set_int("dri", 30);
+  store.set_int("db", 67);
+  Settings settings(store);
+  REQUIRE(settings.load() == ConfigStoreResult::OK);
+  Orchestrator orchestrator(
+      events, {sensor_producer, touch_service, led_service, display_service, timer}, settings);
+  (void)orchestrator.start(); // The host RTOS does not create a sensor task.
+  CHECK(store.commit_count == 0);
+
+  auto touch = [&](TouchPad pad, TouchAction action) {
+    const Event event{.type = EventType::TouchChanged, .touch = {pad, action}};
+    REQUIRE(RTOS::queue_send(events, &event));
+    REQUIRE(orchestrator.process_next_event());
+  };
+  // Open Settings and Display, move to Frontlight and step it from Med to High.
+  touch(TouchPad::Select, TouchAction::ShortPress);
+  touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress);
+  touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress);
+  CHECK(store.commit_count == 1);
+  int saved = 0;
+  REQUIRE(store.get_int("db", saved) == ConfigStoreResult::OK);
+  CHECK(saved == 100);
+  CHECK(settings.data().display_refresh_interval == 30);
+
+  // With cloud control the change is refused and the page shows the saved value.
+  SettingsData cloud = settings.data();
+  cloud.configuration_control = ConfigurationControl::Cloud;
+  REQUIRE(settings.update(SettingsSource::Local, cloud) == SettingsUpdateResult::Applied);
+  touch(TouchPad::Select, TouchAction::ShortPress);
+  CHECK(settings.data().display_brightness == 100);
+  CHECK(store.commit_count == 2);
+
+  // Maintenance > Reset settings, Yes: every setting returns to its default.
+  touch(TouchPad::Select, TouchAction::LongPress);  // Home
+  touch(TouchPad::Select, TouchAction::ShortPress); // Settings
+  touch(TouchPad::Left, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress); // Maintenance
+  touch(TouchPad::Left, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress); // Reset settings
+  touch(TouchPad::Right, TouchAction::Pressed);
+  touch(TouchPad::Select, TouchAction::ShortPress); // Yes
+  CHECK(settings.data() == SettingsData{});
+  CHECK(store.commit_count == 3);
+}
