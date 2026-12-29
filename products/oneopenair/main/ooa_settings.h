@@ -11,7 +11,14 @@
 #include "ooa_corrections.h"
 #include "ooa_types.h"
 
+#include <array>
 #include <string>
+
+// Choices offered on the device Settings page.
+// Percent of the frontlight range; 100 is 15% PWM duty.
+inline constexpr std::array<int, 4> FRONTLIGHT_LEVELS{0, 33, 67, 100};
+inline constexpr std::array<int, 4> DISPLAY_REFRESH_SECONDS{5, 15, 30, 60};
+inline constexpr std::array<int, 3> PLOT_SPAN_MINUTES{60, 24 * 60, 7 * 24 * 60};
 
 struct SettingsData {
   std::string country = "TH";
@@ -21,6 +28,8 @@ struct SettingsData {
   bool display_compensated_values = false;
   LedMode led_mode = LedMode::Co2;
   int led_bar_brightness = 100;
+  int display_refresh_interval = 5; // Seconds, one of DISPLAY_REFRESH_SECONDS.
+  int plot_span = 60;               // Minutes, one of PLOT_SPAN_MINUTES.
 
   int co2_abc_days = 8;          // Zero disables automatic baseline calibration.
   int tvoc_learning_offset = 12; // Hours.
@@ -40,6 +49,9 @@ struct SettingsData {
 
 enum class SettingsSource { Local, Cloud };
 enum class SettingsUpdateResult { Applied, Unchanged, Forbidden, Invalid, StorageError };
+
+// For logs, for example "Forbidden".
+const char *settings_update_result_name(SettingsUpdateResult result);
 
 // Boot and runtime configuration are accessed from the same task.
 class Settings {
